@@ -1,8 +1,10 @@
 """End-to-end test of the sync pipeline using the in-memory FakeBackend."""
 
 from research_rag.config import Config
+from research_rag.models import Document, SourceType
+from research_rag.normalize import build_document
 from research_rag.state import State
-from research_rag.sync import run_sync
+from research_rag.sync import run_sync, scan_sources
 
 
 def test_run_sync_end_to_end(tmp_path, code_repo, fake_backend):
@@ -17,3 +19,25 @@ def test_run_sync_end_to_end(tmp_path, code_repo, fake_backend):
         assert result.skipped == 4
         assert result.added == 0
         assert len(fake_backend.docs) == 4
+
+
+def test_scan_sources_includes_zotero_when_enabled(code_repo, monkeypatch):
+    zotero_doc = build_document(
+        source_type=SourceType.ZOTERO,
+        source_key="ITEM1",
+        title="A paper",
+        body="body",
+    )
+    monkeypatch.setattr(
+        "research_rag.sync.scan_zotero", lambda key, project: [zotero_doc]
+    )
+    config = Config(
+        project_name="test",
+        code_path=code_repo,
+        zotero_enabled=True,
+        zotero_collection_key="COLL1",
+    )
+    docs = scan_sources(config)
+    types = {d.source_type for d in docs}
+    assert SourceType.ZOTERO in types
+    assert any(d.source_key == "ITEM1" for d in docs)

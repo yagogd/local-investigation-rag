@@ -28,6 +28,8 @@ from research_rag.config import (
     save_secrets,
     state_db_path,
 )
+from research_rag.sources import SourceError
+from research_rag.sources.zotero import ZoteroClient, ZoteroError
 from research_rag.state import State
 from research_rag.sync import run_sync
 from research_rag.util.folder_picker import pick_folder
@@ -75,6 +77,42 @@ def _pick_folder(label: str, initial_dir: str | None = None) -> str | None:
     return questionary.path(f"{label} folder path:", only_directories=True).ask()
 
 
+def _setup_zotero() -> tuple[bool, str | None, str | None]:
+    """Interactively connect Zotero. Returns ``(enabled, key, name)``."""
+    connect = questionary.confirm("Connect Zotero?", default=True).ask()
+    if not connect:
+        return False, None, None
+
+    client = ZoteroClient()
+    try:
+        if not client.is_available():
+            console.print(
+                "[yellow]Zotero not detected. Make sure it is running with the "
+                "Local API enabled (Settings > Advanced).[/yellow]"
+            )
+            return False, None, None
+        collections = client.list_collections()
+    except ZoteroError as exc:
+        console.print(f"[yellow]{exc}[/yellow]")
+        return False, None, None
+    finally:
+        client.close()
+
+    if not collections:
+        console.print("[yellow]No Zotero collections found; source disabled.[/yellow]")
+        return False, None, None
+
+    choices = [
+        questionary.Choice(title=collection["name"], value=collection["key"])
+        for collection in collections
+    ]
+    selected = questionary.select("Select collection:", choices=choices).ask()
+    if not selected:
+        return False, None, None
+    name = next(c["name"] for c in collections if c["key"] == selected)
+    return True, selected, name
+
+
 @app.command()
 def setup() -> None:
     """Interactively create the project configuration."""
@@ -99,6 +137,8 @@ def setup() -> None:
         if not notes_path:
             console.print("[yellow]No notes folder selected; notes source disabled.[/yellow]")
 
+    zotero_enabled, zotero_key, zotero_name = _setup_zotero()
+
     backend_url = questionary.text(
         "AnythingLLM base URL", default=DEFAULT_BASE_URL
     ).ask() or DEFAULT_BASE_URL
@@ -119,6 +159,9 @@ def setup() -> None:
         project_name=project_name,
         code_path=Path(code_path) if code_path else None,
         notes_path=Path(notes_path) if notes_path else None,
+        zotero_enabled=zotero_enabled,
+        zotero_collection_key=zotero_key,
+        zotero_collection_name=zotero_name,
         backend_url=backend_url,
         workspace=workspace,
     )
@@ -156,7 +199,7 @@ def sync() -> None:
             AnythingLLMBackend(config.backend_url, api_key) as backend,
         ):
             result = run_sync(config, backend, state)
-    except BackendError as exc:
+    except (BackendError, SourceError) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
 
@@ -226,6 +269,12 @@ def doctor() -> None:
         else:
             results.append((label, False, f"missing: {path}"))
 
+    if config.zotero_enabled and config.zotero_collection_key:
+        zotero_ok, zotero_detail = _check_zotero(config.zotero_collection_name)
+        results.append(("Zotero", zotero_ok, zotero_detail))
+    else:
+        results.append(("Zotero", True, "not configured"))
+
     sqlite_ok = _check_sqlite()
     results.append(("SQLite", sqlite_ok, str(state_db_path())))
 
@@ -262,6 +311,41 @@ def _check_sqlite() -> bool:
             return True
     except Exception:
         return False
+
+
+def _check_zotero(collection_name: str | None) -> tuple[bool, str]:
+    client = ZoteroClient()
+    try:
+        if client.is_available():
+            return True, collection_name or "available"
+        return False, "not running or Local API disabled"
+    except Exception as exc:  # pragma: no cover - defensive
+        return False, str(exc)
+    finally:
+        client.close()
+
+
+@app.command()
+def reset() -> None:
+    """Delete local sync state (documents in AnythingLLM are left untouched)."""
+    if not config_exists():
+        console.print("[yellow]No configuration found; nothing to reset.[/yellow]")
+        raise typer.Exit(0)
+
+    confirmed = questionary.confirm(
+        "Delete local sync state? Documents already in AnythingLLM must be "
+        "removed manually in its UI.",
+        default=False,
+    ).ask()
+    if not confirmed:
+        raise typer.Exit(0)
+
+    db_path = state_db_path()
+    if db_path.exists():
+        db_path.unlink()
+        console.print("[green]Sync state reset.[/green]")
+    else:
+        console.print("No sync state found.")
 
 
 def _print_doctor(results: list[tuple[str, bool, str]]) -> None:

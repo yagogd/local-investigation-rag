@@ -7,11 +7,12 @@ from research_rag.config import Config
 from research_rag.models import Document, SyncPlan, SyncRecord, SyncResult
 from research_rag.sources.code import scan_code
 from research_rag.sources.notes import scan_notes
+from research_rag.sources.zotero import scan_zotero
 from research_rag.state import State, utc_now_iso
 
 
 def scan_sources(config: Config) -> list[Document]:
-    """Collect normalized documents from all enabled, implemented sources."""
+    """Collect normalized documents from all enabled sources."""
     docs: list[Document] = []
     if config.code_path:
         docs.extend(
@@ -26,6 +27,13 @@ def scan_sources(config: Config) -> list[Document]:
             scan_notes(
                 config.notes_path,
                 max_size=config.max_file_size,
+                project=config.project_name,
+            )
+        )
+    if config.zotero_enabled and config.zotero_collection_key:
+        docs.extend(
+            scan_zotero(
+                config.zotero_collection_key,
                 project=config.project_name,
             )
         )

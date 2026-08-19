@@ -1,6 +1,6 @@
 # research-rag
 
-Local-first ingestion tool that unifies **code**, **notes**, and (soon) **Zotero
+Local-first ingestion tool that unifies **code**, **notes**, and **Zotero
 papers** into a single context for an LLM, using [AnythingLLM](https://anythingllm.com)
 as the RAG backend.
 
@@ -8,14 +8,14 @@ AnythingLLM is treated as a *backend*, not the core: this tool discovers,
 normalizes, tracks and syncs your sources, while AnythingLLM handles embedding,
 retrieval and chat.
 
-> **Status:** V1 implements the code + notes sources end-to-end. Zotero support
-> is the next milestone.
-
 ## Requirements
 
 - Python 3.11+
 - AnythingLLM running locally (Desktop or Docker) with a Developer API key
 - (Optional) an Obsidian vault folder for notes — no Obsidian API needed
+- (Optional) Zotero Desktop running with the **Local API** enabled
+  (Settings → Advanced → "Allow other applications on this computer to
+  communicate with Zotero") for paper sources
 
 ## Install
 
@@ -43,10 +43,11 @@ questions. Answers cite readable paths like `src/models/lstm.py` or note titles.
 
 | Command              | Description                                        |
 | -------------------- | -------------------------------------------------- |
-| `research-rag setup` | Interactive configuration (folders, workspace, key) |
+| `research-rag setup` | Interactive configuration (folders, Zotero, workspace, key) |
 | `research-rag sync`  | Scan sources and sync changes (add/update/delete)  |
 | `research-rag status`| Show current sync state                            |
 | `research-rag doctor`| Check environment and integrations                 |
+| `research-rag reset` | Delete local sync state (AnythingLLM docs remain)  |
 
 ## Configuration
 
@@ -65,12 +66,14 @@ The API key can also be provided via the environment variable
 
 ## How it works
 
-1. **Scan** — walk the code and notes folders, honoring `.gitignore` and a
-   hard-coded exclusion list (`node_modules`, `.git`, `.venv`, ...). Binary and
-   oversized files (>1 MiB by default) are skipped.
-2. **Normalize** — each file becomes a `Document` with a stable id, a content
-   hash, and a human-readable citation header embedded at the top of the text
-   (`[source_type]`, `[path]`, `[project]`, tags...).
+1. **Scan** — walk the code and notes folders (honoring `.gitignore` and a
+   hard-coded exclusion list) and query the Zotero Local API for the selected
+   collection. Binary and oversized files (>1 MiB by default) are skipped.
+2. **Normalize** — each file / note / paper becomes a `Document` with a stable
+   id, a content hash, and a human-readable citation header embedded at the top
+   of the text (`[source_type]`, `[path]`, `[project]`, tags, authors...). For
+   papers, the body is the full text when Zotero has indexed it, otherwise the
+   abstract, otherwise the metadata alone.
 3. **Diff** — compare against SQLite state to produce `add` / `update` /
    `delete` / `skip`.
 4. **Apply** — sync with AnythingLLM via its Developer API. A modification is
@@ -88,4 +91,5 @@ pytest
 - **"AnythingLLM is not reachable or the API key is invalid"** — confirm the
   base URL in `.research-rag/config.toml` (default `http://localhost:3001`) and
   that the API key is set.
-- **Zotero** — not yet implemented in V1.
+- **"Zotero is not running or the Local API is unavailable"** — open Zotero and
+  enable the Local API in Settings → Advanced. Zotero must be open during sync.

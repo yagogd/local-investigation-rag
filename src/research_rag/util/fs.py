@@ -59,7 +59,10 @@ def iter_files(
     """
     results: list[Path] = []
     for path in sorted(root.rglob("*")):
-        if not path.is_file():
+        try:
+            if not path.is_file():
+                continue
+        except OSError:
             continue
         rel = path.relative_to(root).as_posix()
         if ignore(rel):
