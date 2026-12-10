@@ -14,12 +14,10 @@ _COMMENT_CHARS = ("#",)
 def load_ignore_spec(root: Path) -> PathSpec:
     """Build a :class:`PathSpec` from the root's ``.gitignore``, if present."""
     gitignore = root / ".gitignore"
-    lines: list[str] = []
-    if gitignore.is_file():
-        try:
-            lines = gitignore.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            lines = []
+    try:
+        lines = gitignore.read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        lines = []
     return PathSpec.from_lines("gitignore", lines)
 
 

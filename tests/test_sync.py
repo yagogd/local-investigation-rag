@@ -1,8 +1,11 @@
 """End-to-end test of the sync pipeline using the in-memory FakeBackend."""
 
+import pytest
+
 from research_rag.config import Config
 from research_rag.models import Document, SourceType
 from research_rag.normalize import build_document
+from research_rag.sources import SourceError
 from research_rag.state import State
 from research_rag.sync import run_sync, scan_sources
 
@@ -41,3 +44,17 @@ def test_scan_sources_includes_zotero_when_enabled(code_repo, monkeypatch):
     types = {d.source_type for d in docs}
     assert SourceType.ZOTERO in types
     assert any(d.source_key == "ITEM1" for d in docs)
+
+
+def test_missing_source_preserves_index(tmp_path, code_repo, fake_backend):
+    config = Config(code_path=code_repo)
+    with State(tmp_path / "state.db") as state:
+        run_sync(config, fake_backend, state)
+        previous = state.get_all()
+        config.code_path = tmp_path / "missing"
+
+        with pytest.raises(SourceError, match="missing"):
+            run_sync(config, fake_backend, state)
+
+        assert state.get_all() == previous
+        assert set(fake_backend.docs) == {record.backend_doc_id for record in previous.values()}

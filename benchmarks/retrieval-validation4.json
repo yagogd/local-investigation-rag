@@ -1,0 +1,91 @@
+[
+  {
+    "query": "What note recommends keeping training fixed while comparing normal, stress, and transition test periods?",
+    "expected_references": [
+      "notes:Formas de split.md"
+    ]
+  },
+  {
+    "query": "Where do the project notes distinguish low prediction error from unstable model behavior?",
+    "expected_references": [
+      "notes:inestabilidad del modelo.md"
+    ]
+  },
+  {
+    "query": "Which preprint defines a false positive as a detection with no human annotation?",
+    "expected_references": [
+      "zotero:KRH4R5KN"
+    ]
+  },
+  {
+    "query": "Which note says that 91% of models lose quality over time even without abrupt data changes?",
+    "expected_references": [
+      "notes:AI aging.md"
+    ]
+  },
+  {
+    "query": "Which Python file shuffles prediction and label pairs before scoring the synthetic classifier?",
+    "expected_references": [
+      "code:evaluacion.py"
+    ]
+  },
+  {
+    "query": "Which source defines DDM as monitoring the binomial error rate, rather than merely naming DDM in related work?",
+    "expected_references": [
+      "zotero:DUJBF5CK"
+    ],
+    "forbidden_references": [
+      "zotero:IIUXNEF4"
+    ]
+  },
+  {
+    "query": "Which Zotero notebook example uses ECG data for context drift detection?",
+    "expected_references": [
+      "zotero:TEJIVEH5"
+    ]
+  },
+  {
+    "query": "Which journal article surveys time-series change-point detection methods?",
+    "expected_references": [
+      "zotero:VBF6LSA3"
+    ]
+  },
+  {
+    "query": "Que revision de Zotero estudia metodos offline para detectar puntos de cambio?",
+    "expected_references": [
+      "zotero:VIR3U874"
+    ]
+  },
+  {
+    "query": "Pair the Zotero ECG notebook with the Obsidian note that recommends normal, stress, and transition test scenarios.",
+    "expected_references": [
+      "zotero:TEJIVEH5",
+      "notes:Formas de split.md"
+    ],
+    "require_all_references": true
+  },
+  {
+    "query": "Connect the Obsidian note reporting 91% temporal model degradation with the Zotero review of offline change-point methods.",
+    "expected_references": [
+      "notes:AI aging.md",
+      "zotero:VIR3U874"
+    ],
+    "require_all_references": true
+  },
+  {
+    "query": "Which F1 score did the classifier achieve on Neptune?",
+    "expected_references": []
+  },
+  {
+    "query": "What false-discovery rate did the detector report for the Pluto stream?",
+    "expected_references": []
+  },
+  {
+    "query": "Which source evaluated batch QF-93471 on the invented dataset Pandora?",
+    "expected_references": []
+  },
+  {
+    "query": "What AUCPR did the model reach on the Andromeda validation split?",
+    "expected_references": []
+  }
+]

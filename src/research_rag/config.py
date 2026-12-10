@@ -17,6 +17,7 @@ STATE_DB_FILENAME = "state.db"
 ENV_API_KEY = "RESEARCH_RAG_ANYTHINGLLM_API_KEY"
 
 DEFAULT_BASE_URL = "http://localhost:3001"
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_MAX_FILE_SIZE = 1_048_576  # 1 MiB
 DEFAULT_IGNORE = [
     ".git",
@@ -44,6 +45,10 @@ class Config:
     backend_type: str = "anythingllm"
     backend_url: str = DEFAULT_BASE_URL
     workspace: str = "research"
+    embedding_model: str = "bge-m3:latest"
+    chat_model: str = "qwen2.5:7b"
+    embedding_on_cpu: bool = True
+    answer_language: str = ""
     ignore: list[str] = field(default_factory=lambda: list(DEFAULT_IGNORE))
     max_file_size: int = DEFAULT_MAX_FILE_SIZE
 
@@ -62,6 +67,10 @@ def secrets_path(cwd: Path | None = None) -> Path:
 
 def state_db_path(cwd: Path | None = None) -> Path:
     return project_dir(cwd) / STATE_DB_FILENAME
+
+
+def local_index_path(cwd: Path | None = None) -> Path:
+    return project_dir(cwd) / "local-index.json"
 
 
 def config_exists(cwd: Path | None = None) -> bool:
@@ -132,6 +141,10 @@ def _to_dict(config: Config) -> dict:
             "type": config.backend_type,
             "url": config.backend_url,
             "workspace": config.workspace,
+            "embedding_model": config.embedding_model,
+            "chat_model": config.chat_model,
+            "embedding_on_cpu": config.embedding_on_cpu,
+            "answer_language": config.answer_language,
         },
         "sync": {
             "ignore": config.ignore,
@@ -148,6 +161,10 @@ def _from_dict(data: dict) -> Config:
     zotero = sources.get("zotero") or {}
     backend = data.get("backend", {}) or {}
     sync = data.get("sync", {}) or {}
+    backend_type = str(backend.get("type", "anythingllm"))
+    if backend_type not in {"anythingllm", "ollama"}:
+        raise ConfigError(f"Unknown backend '{backend_type}'. Use 'ollama' or 'anythingllm'.")
+    default_url = DEFAULT_OLLAMA_URL if backend_type == "ollama" else DEFAULT_BASE_URL
 
     code_path = code.get("path")
     notes_path = notes.get("path")
@@ -159,9 +176,13 @@ def _from_dict(data: dict) -> Config:
         zotero_enabled=bool(zotero.get("enabled", False)),
         zotero_collection_key=zotero.get("collection_key") or None,
         zotero_collection_name=zotero.get("collection_name") or None,
-        backend_type=str(backend.get("type", "anythingllm")),
-        backend_url=str(backend.get("url", DEFAULT_BASE_URL)),
+        backend_type=backend_type,
+        backend_url=str(backend.get("url", default_url)),
         workspace=str(backend.get("workspace", "research")),
+        embedding_model=str(backend.get("embedding_model", "bge-m3:latest")),
+        chat_model=str(backend.get("chat_model", "qwen2.5:7b")),
+        embedding_on_cpu=bool(backend.get("embedding_on_cpu", True)),
+        answer_language=str(backend.get("answer_language", "")),
         ignore=list(sync.get("ignore", DEFAULT_IGNORE)),
         max_file_size=int(sync.get("max_file_size", DEFAULT_MAX_FILE_SIZE)),
     )

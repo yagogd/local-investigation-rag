@@ -1,0 +1,119 @@
+[
+  {
+    "query": "¿Qué semilla fija el experimento sintético?",
+    "expected_references": [
+      "code:memoria.tex"
+    ]
+  },
+  {
+    "query": "¿Qué exactitud obtuvo el clasificador sintético?",
+    "expected_references": [
+      "code:memoria.tex"
+    ]
+  },
+  {
+    "query": "Diferencia entre data drift y concept drift",
+    "expected_references": [
+      "notes:concepts drifts.md"
+    ]
+  },
+  {
+    "query": "¿Qué método sirve para detectar cambios sin conocer la escala temporal?",
+    "expected_references": [
+      "zotero:9K4P9UBN"
+    ]
+  },
+  {
+    "query": "Adaptive Parameter-free Learning from Evolving Data Streams",
+    "expected_references": [
+      "zotero:9K4P9UBN"
+    ]
+  },
+  {
+    "query": "¿Qué resultados de calibración obtuvimos en Marte con zqxv98152?",
+    "expected_references": []
+  },
+  {
+    "query": "Relaciona el 80% del código con el resultado de ADWIN en el paper de Bifet y Gavalda",
+    "expected_references": [
+      "code:memoria.tex",
+      "code:evaluacion.py",
+      "zotero:9K4P9UBN"
+    ],
+    "require_all_references": true
+  },
+  {
+    "query": "Contrasta ADWIN en Bifet y Gavalda con la restricción [0,1] del survey de Gama",
+    "expected_references": [
+      "zotero:9K4P9UBN",
+      "zotero:IIUXNEF4"
+    ],
+    "require_all_references": true
+  },
+  {
+    "query": "Busca en el código la evaluación sintética y en los papers una forma de convertir los errores etiquetados en detección de drift con ADWIN",
+    "expected_references": [
+      "code:evaluacion.py",
+      "zotero:9K4P9UBN",
+      "zotero:DUJBF5CK"
+    ],
+    "require_all_references": true
+  },
+  {
+    "query": "Recupera el marco de tres pasos de la nota de drift y el método de subventanas de ADWIN",
+    "expected_references": [
+      "notes:concepts drifts.md",
+      "zotero:9K4P9UBN"
+    ],
+    "require_all_references": true
+  },
+  {
+    "query": "Which papers explore data drift and what solutions do they propose?",
+    "expected_references": [
+      "zotero:RL7G284K",
+      "zotero:5NEL7SNW"
+    ],
+    "forbidden_references": [
+      "zotero:DUJBF5CK",
+      "zotero:LB7EWPQP",
+      "zotero:IIUXNEF4"
+    ],
+    "require_all_references": true
+  },
+  {
+    "query": "Which concrete methods are mentioned for detecting data drift?",
+    "expected_references": [
+      "zotero:RL7G284K",
+      "zotero:5NEL7SNW",
+      "notes:concepts drifts.md"
+    ],
+    "forbidden_references": [
+      "zotero:DUJBF5CK",
+      "zotero:LB7EWPQP",
+      "zotero:IIUXNEF4"
+    ],
+    "require_all_references": true
+  },
+  {
+    "query": "Which article by Bifet and Gavalda says the stream change rate need not be known?",
+    "expected_references": [
+      "zotero:9K4P9UBN"
+    ]
+  },
+  {
+    "query": "Which source lists KS PSI and chi-square for data drift?",
+    "expected_references": [
+      "notes:concepts drifts.md"
+    ]
+  },
+  {
+    "query": "Which Zotero item title describes data drift and recommends KL as default?",
+    "expected_references": [
+      "zotero:RL7G284K"
+    ]
+  },
+  {
+    "query": "What AUROC did the model obtain for dataset Ganymede?",
+    "expected_references": []
+  }
+]

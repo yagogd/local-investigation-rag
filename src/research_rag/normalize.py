@@ -36,7 +36,7 @@ def render_header(
             tags = [t.strip() for t in tags.split(",") if t.strip()]
         lines.append(f"[tags: {', '.join(tags)}]")
 
-    for label in ("authors", "year", "doi", "collection"):
+    for label in ("authors", "year", "doi", "collection", "coverage"):
         value = metadata.get(label)
         if value:
             lines.append(f"[{label}: {value}]")

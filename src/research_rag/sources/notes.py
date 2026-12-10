@@ -58,13 +58,8 @@ def scan_notes(root: Path, *, max_size: int, project: str) -> list[Document]:
     """Scan ``root`` and return one Document per supported note file."""
     ignore = make_ignorer(root)
     docs: list[Document] = []
-    for path in iter_files(root, ignore, max_size):
-        if path.suffix.lower() not in NOTE_EXTENSIONS:
-            continue
-        try:
-            body, metadata = read_note(path)
-        except OSError:
-            continue
+    for path in iter_files(root, ignore, max_size, NOTE_EXTENSIONS):
+        body, metadata = read_note(path)
         if not body.strip():
             continue
         rel = path.relative_to(root).as_posix()

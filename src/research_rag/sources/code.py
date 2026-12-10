@@ -29,6 +29,8 @@ CODE_EXTENSIONS = {
     ".yml",
     ".json",
     ".toml",
+    ".tex",
+    ".bib",
 }
 
 
@@ -60,14 +62,9 @@ def scan_code(root: Path, *, max_size: int, project: str) -> list[Document]:
     """Scan ``root`` and return one Document per supported, non-ignored file."""
     ignore = make_ignorer(root)
     docs: list[Document] = []
-    for path in iter_files(root, ignore, max_size):
+    for path in iter_files(root, ignore, max_size, CODE_EXTENSIONS):
         suffix = path.suffix.lower()
-        if suffix not in CODE_EXTENSIONS:
-            continue
-        try:
-            body = read_code_file(path)
-        except (OSError, ValueError, json.JSONDecodeError):
-            continue
+        body = read_code_file(path)
         if not body.strip():
             continue
         rel = path.relative_to(root).as_posix()

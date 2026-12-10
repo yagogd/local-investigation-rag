@@ -1,5 +1,6 @@
 """Tests for the diff engine and sync apply logic."""
 
+from research_rag.backends.base import BackendError
 from research_rag.models import SourceType, SyncRecord
 from research_rag.normalize import build_document
 from research_rag.state import State
@@ -63,6 +64,26 @@ def test_error_records_retry_as_add(tmp_path):
         state.upsert(_record(doc, status="error", backend_doc_id=None))
         plan = compute_plan(state, [doc])
         assert len(plan.to_add) == 1
+
+
+def test_failed_removal_retries_update_without_duplicate(tmp_path, fake_backend, monkeypatch):
+    doc = _doc("a.py", "1")
+    updated = _doc("a.py", "2")
+    with State(tmp_path / "s.db") as state:
+        apply_plan(fake_backend, state, compute_plan(state, [doc]), "ws")
+
+        def fail_remove(*args):
+            raise BackendError("temporarily unable to remove")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(fake_backend, "remove_document", fail_remove)
+            result = apply_plan(fake_backend, state, compute_plan(state, [updated]), "ws")
+        assert result.failed
+        assert state.get(doc.id).backend_doc_id == "backend-1"
+
+        result = apply_plan(fake_backend, state, compute_plan(state, [updated]), "ws")
+        assert result.updated == 1
+        assert list(fake_backend.docs.values()) == [updated]
 
 
 def test_apply_plan_full_cycle(tmp_path, fake_backend):

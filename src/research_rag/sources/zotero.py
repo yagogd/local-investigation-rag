@@ -1,4 +1,4 @@
-"""Zotero source via the Local API (``http://localhost:23119/api/``).
+"""Zotero source via the Local API (``http://127.0.0.1:23119/api/``).
 
 V1 keeps Zotero simple: for each item in the selected collection we index, in
 priority order, the full text, then the abstract, then bare metadata. No PDF
@@ -19,7 +19,7 @@ from research_rag.models import Document, SourceType
 from research_rag.normalize import build_document
 from research_rag.sources import SourceError
 
-LOCAL_API_BASE = "http://localhost:23119/api"
+LOCAL_API_BASE = "http://127.0.0.1:23119/api"
 
 # Item types we skip: attachments and notes are not bibliographic sources.
 _SKIP_ITEM_TYPES = {"attachment", "note"}
@@ -85,8 +85,7 @@ class ZoteroClient:
 
     def list_collections(self) -> list[dict[str, str]]:
         """Return ``[{"key", "name"}, ...]`` for the local user's collections."""
-        response = self._request("GET", "/users/0/collections")
-        collections = response.json()
+        collections = self._get_items("/users/0/collections")
         result: list[dict[str, str]] = []
         for collection in collections:
             key = collection.get("key")
@@ -97,10 +96,7 @@ class ZoteroClient:
 
     def scan(self, collection_key: str, project: str) -> list[Document]:
         """Return one Document per bibliographic item in ``collection_key``."""
-        response = self._request(
-            "GET", f"/users/0/collections/{collection_key}/items/top"
-        )
-        items = response.json()
+        items = self._get_items(f"/users/0/collections/{collection_key}/items/top")
         docs: list[Document] = []
         for item in items:
             data = item.get("data") or {}
@@ -109,12 +105,13 @@ class ZoteroClient:
                 continue
             key = item.get("key")
             if not key:
-                continue
+                raise ZoteroError("Zotero returned an item without a key.")
             title = data.get("title") or key
             abstract = data.get("abstractNote") or ""
             fulltext = self._get_fulltext(key)
             body = fulltext or abstract or ""
             metadata = {
+                "coverage": "full_text" if fulltext else "abstract" if abstract else "metadata_only",
                 "item_type": item_type,
                 "authors": _creator_names(data),
                 "year": _year(data),
@@ -137,30 +134,62 @@ class ZoteroClient:
         return docs
 
     def _get_fulltext(self, item_key: str) -> str | None:
-        try:
-            children = self._request("GET", f"/users/0/items/{item_key}/children").json()
-        except (ZoteroError, httpx.HTTPError):
-            return None
+        children = self._get_items(f"/users/0/items/{item_key}/children")
         for child in children:
             if (child.get("data") or {}).get("itemType") != "attachment":
                 continue
             child_key = child.get("key")
             if not child_key:
                 continue
-            try:
-                response = self._request(
-                    "GET", f"/users/0/items/{child_key}/fulltext"
-                )
-                content = response.json().get("content")
-                if content:
-                    return content
-            except (ZoteroError, httpx.HTTPError):
+            path = f"/users/0/items/{child_key}/fulltext"
+            response = self._request("GET", path, allow_missing=True)
+            if response.status_code == 404:
                 continue
+            data = self._read_json(response, path)
+            if not isinstance(data, dict):
+                raise ZoteroError(f"Zotero returned invalid full text for {child_key}.")
+            content = data.get("content")
+            if isinstance(content, str) and content.strip():
+                return content
         return None
 
-    def _request(self, method: str, path: str) -> httpx.Response:
+    def _get_items(self, path: str) -> list[dict]:
+        items = []
+        version = None
+        total = None
+        while True:
+            response = self._request("GET", path, params={"start": len(items), "limit": 100})
+            data = self._read_json(response, path)
+            if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+                raise ZoteroError(f"Zotero returned an invalid item list for {path}.")
+            page_version = response.headers.get("Last-Modified-Version")
+            page_total = response.headers.get("Total-Results")
+            if items and (page_version != version or page_total != total):
+                raise ZoteroError(f"Zotero changed while reading {path}. Retry the scan.")
+            version, total = page_version, page_total
+            items.extend(data)
+            if total is None:
+                return items
+            if not total.isdecimal() or len(items) > int(total):
+                raise ZoteroError(f"Zotero returned an invalid item count for {path}.")
+            if len(items) == int(total):
+                return items
+            if not data:
+                raise ZoteroError(f"Zotero returned an incomplete item list for {path}.")
+
+    @staticmethod
+    def _read_json(response: httpx.Response, path: str):
         try:
-            response = self._client.request(method, path)
+            return response.json()
+        except ValueError as exc:
+            raise ZoteroError(f"Zotero returned invalid JSON for {path}.") from exc
+
+    def _request(
+        self, method: str, path: str, *, allow_missing: bool = False,
+        params: dict | None = None,
+    ) -> httpx.Response:
+        try:
+            response = self._client.request(method, path, params=params)
         except httpx.HTTPError as exc:
             raise ZoteroError(f"Could not reach Zotero Local API: {exc}") from exc
         if response.status_code == 403:
@@ -168,7 +197,7 @@ class ZoteroClient:
                 "Zotero Local API is disabled. Enable 'Allow other applications "
                 "on this computer to communicate with Zotero' in Settings > Advanced."
             )
-        if response.status_code >= 400:
+        if response.status_code >= 400 and not (allow_missing and response.status_code == 404):
             raise ZoteroError(
                 f"Zotero Local API returned HTTP {response.status_code} for {path}."
             )

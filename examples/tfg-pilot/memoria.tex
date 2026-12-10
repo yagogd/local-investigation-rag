@@ -1,0 +1,22 @@
+\documentclass{article}
+\usepackage[spanish]{babel}
+\title{Evaluación reproducible de un clasificador binario}
+\author{Corpus sintético de prueba}
+
+\begin{document}
+\maketitle
+
+\section{Metodología}
+Se evalúan cinco pares sintéticos de predicción y etiqueta. El programa
+utiliza la semilla 2718 para fijar el orden de los ejemplos. La métrica es
+la exactitud: el número de aciertos dividido por el número total de ejemplos.
+
+\section{Resultados}
+El clasificador acierta en cuatro de cinco ejemplos, con una exactitud
+del 80\,\%. El único error es un falso positivo.
+
+\section{Limitaciones y trabajo futuro}
+El conjunto sintético permite comprobar el cálculo y la trazabilidad.
+Queda pendiente evaluar el clasificador con un conjunto independiente.
+
+\end{document}

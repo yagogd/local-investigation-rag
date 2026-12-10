@@ -5,6 +5,7 @@ from __future__ import annotations
 from research_rag.backends.base import BackendError, RagBackend
 from research_rag.config import Config
 from research_rag.models import Document, SyncPlan, SyncRecord, SyncResult
+from research_rag.sources import SourceError
 from research_rag.sources.code import scan_code
 from research_rag.sources.notes import scan_notes
 from research_rag.sources.zotero import scan_zotero
@@ -14,23 +15,18 @@ from research_rag.state import State, utc_now_iso
 def scan_sources(config: Config) -> list[Document]:
     """Collect normalized documents from all enabled sources."""
     docs: list[Document] = []
-    if config.code_path:
-        docs.extend(
-            scan_code(
-                config.code_path,
-                max_size=config.max_file_size,
-                project=config.project_name,
+    for path, scan in ((config.code_path, scan_code), (config.notes_path, scan_notes)):
+        if path is None:
+            continue
+        try:
+            docs.extend(
+                scan(path, max_size=config.max_file_size, project=config.project_name)
             )
-        )
-    if config.notes_path:
-        docs.extend(
-            scan_notes(
-                config.notes_path,
-                max_size=config.max_file_size,
-                project=config.project_name,
-            )
-        )
-    if config.zotero_enabled and config.zotero_collection_key:
+        except (OSError, ValueError) as exc:
+            raise SourceError(f"Could not scan '{path}': {exc}") from exc
+    if config.zotero_enabled:
+        if not config.zotero_collection_key:
+            raise SourceError("Zotero is enabled but no collection is configured.")
         docs.extend(
             scan_zotero(
                 config.zotero_collection_key,
@@ -43,8 +39,8 @@ def scan_sources(config: Config) -> list[Document]:
 def compute_plan(state: State, docs: list[Document]) -> SyncPlan:
     """Diff the current scan against persisted state.
 
-    - new document (or previously errored) -> add
-    - changed hash -> update (remove old + add new)
+    - new document (or retry without a remote id) -> add
+    - changed hash or retry with a remote id -> update
     - unchanged -> skip
     - tracked but no longer present -> delete
     """
@@ -55,9 +51,9 @@ def compute_plan(state: State, docs: list[Document]) -> SyncPlan:
     for doc in docs:
         seen.add(doc.id)
         record = existing.get(doc.id)
-        if record is None or record.status == "error":
+        if record is None or (record.status == "error" and not record.backend_doc_id):
             plan.to_add.append(doc)
-        elif record.content_hash != doc.content_hash:
+        elif record.status == "error" or record.content_hash != doc.content_hash:
             plan.to_update.append(doc)
         else:
             plan.to_skip += 1
@@ -116,15 +112,19 @@ def apply_plan(
 
     for doc in plan.to_update:
         record = state.get(doc.id)
+        old_backend_id = record.backend_doc_id if record else None
         try:
-            if record and record.backend_doc_id:
-                backend.remove_document(record.backend_doc_id, workspace)
+            if old_backend_id:
+                backend.remove_document(old_backend_id, workspace)
+                old_backend_id = None
             backend_doc_id = backend.add_document(doc, workspace)
             state.upsert(_synced_record(doc, backend_doc_id))
             result.updated += 1
         except BackendError as exc:
             result.errors.append((doc.source_key, str(exc)))
-            state.upsert(_error_record(doc, str(exc)))
+            error = _error_record(doc, str(exc))
+            error.backend_doc_id = old_backend_id
+            state.upsert(error)
 
     for record in plan.to_delete:
         try:
@@ -149,7 +149,7 @@ def run_sync(config: Config, backend: RagBackend, state: State) -> SyncResult:
             "AnythingLLM is not reachable or the API key is invalid. "
             "Check the base URL and API key, then run 'research-rag doctor'."
         )
-    workspace = backend.ensure_workspace(config.workspace)
     docs = scan_sources(config)
+    workspace = backend.ensure_workspace(config.workspace)
     plan = compute_plan(state, docs)
     return apply_plan(backend, state, plan, workspace)

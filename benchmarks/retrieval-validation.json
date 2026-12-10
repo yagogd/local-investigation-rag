@@ -1,0 +1,69 @@
+[
+  {
+    "query": "In which source do the authors say a stream learner needs no guess about how fast or how often data will change?",
+    "expected_references": [
+      "zotero:9K4P9UBN"
+    ]
+  },
+  {
+    "query": "Que encuesta sostiene que la secuencia de entrada debe estar acotada en [0,1]?",
+    "expected_references": [
+      "zotero:IIUXNEF4"
+    ]
+  },
+  {
+    "query": "Which Python file prints the accuracy of the synthetic experiment?",
+    "expected_references": [
+      "code:evaluacion.py"
+    ]
+  },
+  {
+    "query": "Where does the local research note distinguish input data drift from concept drift?",
+    "expected_references": [
+      "notes:concepts drifts.md"
+    ]
+  },
+  {
+    "query": "Which Zotero source lists KS, PSI, Wasserstein, KL and Jensen-Shannon among its five comparisons?",
+    "expected_references": [
+      "zotero:RL7G284K"
+    ]
+  },
+  {
+    "query": "Relaciona el supuesto [0,1] del survey con la ventaja de ADWIN de no conocer la tasa del cambio.",
+    "expected_references": [
+      "zotero:IIUXNEF4",
+      "zotero:9K4P9UBN"
+    ],
+    "require_all_references": true
+  },
+  {
+    "query": "Which file records the 80% accuracy result for our synthetic classifier?",
+    "expected_references": [
+      "code:memoria.tex"
+    ]
+  },
+  {
+    "query": "Which source directly describes DDM or EDDM as drift detection strategies? Do not count surveys that only cite them.",
+    "expected_references": [
+      "zotero:DUJBF5CK"
+    ],
+    "forbidden_references": [
+      "zotero:9K4P9UBN",
+      "zotero:IIUXNEF4",
+      "zotero:LB7EWPQP"
+    ]
+  },
+  {
+    "query": "What AUROC did the model obtain for dataset Ganymede?",
+    "expected_references": []
+  },
+  {
+    "query": "Which paper reports calibration on Venus for batch QXZ-9091?",
+    "expected_references": []
+  },
+  {
+    "query": "What F1 score did the classifier achieve on Europa?",
+    "expected_references": []
+  }
+]

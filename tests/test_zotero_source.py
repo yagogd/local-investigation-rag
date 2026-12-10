@@ -82,6 +82,28 @@ def test_list_collections():
     assert collections == [{"key": "COLL1", "name": "TFG"}]
 
 
+@pytest.mark.parametrize("changed", [False, True])
+def test_list_collections_follows_pages_and_rejects_mixed_versions(changed):
+    seen = []
+
+    def handler(request):
+        start = int(request.url.params["start"])
+        seen.append(start)
+        key = f"COLL{start}"
+        return httpx.Response(200, json=[{"key": key, "data": {"name": key}}], headers={
+            "Total-Results": "2",
+            "Last-Modified-Version": "6" if changed and start else "5",
+        })
+
+    with _client(handler) as client:
+        if changed:
+            with pytest.raises(ZoteroError, match="changed while reading"):
+                client.list_collections()
+        else:
+            assert [item["key"] for item in client.list_collections()] == ["COLL0", "COLL1"]
+    assert seen == [0, 1]
+
+
 def test_scan_uses_fulltext_then_metadata():
     def handler(request):
         path = request.url.path
@@ -118,6 +140,24 @@ def test_scan_falls_back_to_abstract():
     docs = _client(handler).scan("COLL1", project="tfg")
     assert len(docs) == 1
     assert "Only abstract" in docs[0].content
+
+
+@pytest.mark.parametrize("status", [404, 503])
+def test_fulltext_missing_falls_back_but_server_error_aborts(status):
+    def handler(request):
+        if request.url.path.endswith("/items/top"):
+            return _json_response(200, [ITEM_WITH_FULLTEXT])
+        if request.url.path.endswith("/children"):
+            return _json_response(200, CHILD_ATTACHMENT)
+        return httpx.Response(status)
+
+    with _client(handler) as client:
+        if status == 404:
+            doc, = client.scan("COLL1", project="tfg")
+            assert doc.metadata["coverage"] != "full_text"
+        else:
+            with pytest.raises(ZoteroError, match="503"):
+                client.scan("COLL1", project="tfg")
 
 
 def test_scan_raises_when_local_api_disabled():

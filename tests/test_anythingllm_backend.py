@@ -24,6 +24,44 @@ def _doc():
     )
 
 
+@pytest.mark.parametrize("with_evidence", [True, False])
+def test_ask_returns_retrieved_excerpt_or_no_evidence(with_evidence):
+    source = {
+        "docSource": "zotero:TFG12345",
+        "title": "Synthetic paper",
+        "text": "The study used a held-out test set.",
+        "description": "coverage: abstract",
+    }
+
+    def handler(request):
+        if request.url.path == "/api/v1/workspaces":
+            return httpx.Response(200, json={"workspaces": [{"name": "TFG", "slug": "tfg"}]})
+        assert request.url.path == "/api/v1/workspace/tfg/chat"
+        payload = json.loads(request.content)
+        assert payload["mode"] == "query"
+        assert payload["sessionId"]
+        assert "¿Qué se ha hecho?" in payload["message"]
+        return httpx.Response(200, json={
+            "textResponse": "Se usó un conjunto de prueba independiente.",
+            "sources": [source] if with_evidence else [],
+        })
+
+    with _make_backend(handler) as backend:
+        result = backend.ask("TFG", "¿Qué se ha hecho?")
+
+    if with_evidence:
+        assert result["status"] == "retrieved"
+        assert result["answer"]
+        assert result["evidence"] == [{
+            "reference": source["docSource"],
+            "excerpt": source["text"],
+            "title": source["title"],
+            "description": source["description"],
+        }]
+    else:
+        assert result == {"status": "no_evidence", "answer": None, "evidence": []}
+
+
 def test_health_check_ok():
     def handler(request):
         assert request.headers["Authorization"] == "Bearer test-key"

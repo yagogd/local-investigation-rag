@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import questionary
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from research_rag import __version__
 from research_rag.backends.anythingllm import AnythingLLMBackend
 from research_rag.backends.base import BackendError
+from research_rag.backends.ollama import OllamaClient
 from research_rag.config import (
     DEFAULT_BASE_URL,
+    DEFAULT_OLLAMA_URL,
     ENV_API_KEY,
     Config,
     ConfigError,
@@ -24,17 +29,22 @@ from research_rag.config import (
     config_path,
     get_api_key,
     load_config,
+    local_index_path,
     save_config,
     save_secrets,
     state_db_path,
 )
+from research_rag.evaluation import evaluate_answers, evaluate_retrieval
+from research_rag.local import LocalResearch
+from research_rag.review import LITERATURE_QUESTION, review_project
+from research_rag.retrieval import search_documents
 from research_rag.sources import SourceError
 from research_rag.sources.zotero import ZoteroClient, ZoteroError
 from research_rag.state import State
-from research_rag.sync import run_sync
+from research_rag.sync import run_sync, scan_sources
 from research_rag.util.folder_picker import pick_folder
 
-app = typer.Typer(add_completion=False, help="Local-first RAG ingest for AnythingLLM.")
+app = typer.Typer(add_completion=False, help="Local research assistant for evidence and project review.")
 console = Console()
 
 
@@ -114,7 +124,7 @@ def _setup_zotero() -> tuple[bool, str | None, str | None]:
 
 
 @app.command()
-def setup() -> None:
+def setup(ollama: bool = typer.Option(False, "--ollama")) -> None:
     """Interactively create the project configuration."""
     console.print("[bold]Research RAG setup[/bold]\n")
 
@@ -139,15 +149,19 @@ def setup() -> None:
 
     zotero_enabled, zotero_key, zotero_name = _setup_zotero()
 
+    backend_name = "Ollama" if ollama else "AnythingLLM"
+    default_url = DEFAULT_OLLAMA_URL if ollama else DEFAULT_BASE_URL
     backend_url = questionary.text(
-        "AnythingLLM base URL", default=DEFAULT_BASE_URL
-    ).ask() or DEFAULT_BASE_URL
+        f"{backend_name} base URL", default=default_url
+    ).ask() or default_url
     workspace = questionary.text(
-        "AnythingLLM workspace name", default=_slugify(project_name)
+        "Workspace name", default=_slugify(project_name)
     ).ask() or _slugify(project_name)
 
     env_key = os.environ.get(ENV_API_KEY)
-    if env_key:
+    if ollama:
+        api_key = None
+    elif env_key:
         console.print("[green]API key found in environment; skipping prompt.[/green]")
         api_key = None
     else:
@@ -162,6 +176,7 @@ def setup() -> None:
         zotero_enabled=zotero_enabled,
         zotero_collection_key=zotero_key,
         zotero_collection_name=zotero_name,
+        backend_type=backend_name.lower(),
         backend_url=backend_url,
         workspace=workspace,
     )
@@ -182,9 +197,24 @@ def setup() -> None:
 
 
 @app.command()
-def sync() -> None:
-    """Scan sources and synchronize changes with AnythingLLM."""
+def sync(review_after: bool = typer.Option(False, "--review")) -> None:
+    """Scan sources and synchronize the configured index."""
     config = _require_config()
+    if config.backend_type == "ollama":
+        try:
+            typer.echo("Scanning and indexing local sources...", err=True)
+            with OllamaClient(config.backend_url) as client:
+                report = LocalResearch(config, local_index_path(), client).sync(scan_sources(config))
+        except (BackendError, SourceError) as exc:
+            console.print(escape(str(exc)), style="red")
+            raise typer.Exit(1) from exc
+        typer.echo(
+            f"Indexed {report['documents']} documents, {report['passages']} passages "
+            f"({report['embedded']} new embeddings)."
+        )
+        if review_after:
+            _run_research_command(review_project, as_json=False)
+        return
     api_key = get_api_key()
     if not api_key:
         console.print(
@@ -204,6 +234,89 @@ def sync() -> None:
         raise typer.Exit(1)
 
     _print_sync_result(result)
+    if result.failed:
+        raise typer.Exit(1)
+    if review_after:
+        _run_research_command(review_project, as_json=False)
+
+
+@app.command()
+def ask(question: str, as_json: bool = typer.Option(False, "--json")) -> None:
+    """Ask the indexed project a question and return the retrieved evidence."""
+    if not question.strip():
+        raise typer.BadParameter("Provide a non-empty question.")
+    _run_research_command(lambda backend, workspace: backend.ask(workspace, question), as_json)
+
+
+@app.command()
+def review(as_json: bool = typer.Option(False, "--json")) -> None:
+    """Review progress, evidence gaps and proposed next steps."""
+    _run_research_command(review_project, as_json)
+
+
+@app.command()
+def literature(topic: str = typer.Argument(""), as_json: bool = typer.Option(False, "--json")) -> None:
+    """Generate a Markdown evidence matrix from the retrieved literature."""
+    question = LITERATURE_QUESTION
+    if topic.strip():
+        question += f" Tema de interés: {topic.strip()}"
+    def build_matrix(backend, workspace):
+        if isinstance(backend, LocalResearch):
+            return backend.literature(topic.strip())
+        return backend.ask(workspace, question, source_type="zotero")
+
+    _run_research_command(build_matrix, as_json)
+
+
+def _run_research_command(operation, as_json: bool) -> None:
+    try:
+        config = load_config()
+        if config.backend_type == "ollama":
+            with OllamaClient(config.backend_url) as client:
+                result = operation(LocalResearch(config, local_index_path(), client), config.workspace)
+        else:
+            api_key = get_api_key()
+            if not api_key:
+                raise BackendError(f"No AnythingLLM API key found. Set {ENV_API_KEY}.")
+            with AnythingLLMBackend(config.backend_url, api_key) as backend:
+                result = operation(backend, config.workspace)
+    except (BackendError, ConfigError) as exc:
+        if as_json:
+            typer.echo(json.dumps({"error": str(exc)}))
+        else:
+            console.print(escape(str(exc)), style="red")
+        raise typer.Exit(1) from exc
+
+    if as_json:
+        typer.echo(json.dumps(result, ensure_ascii=False))
+    elif isinstance(result, list):
+        for section in result:
+            typer.echo(f"\n## {section['section']}\n")
+            _print_answer(section)
+    else:
+        _print_answer(result)
+
+
+def _print_answer(result: dict) -> None:
+    if result["status"] == "no_evidence":
+        typer.echo("No usable evidence was found for this question.")
+    else:
+        typer.echo(result["answer"])
+        for number, item in enumerate(result["evidence"], 1):
+            title = item.get("title")
+            label = f" · {title}" if title else ""
+            item_type = item.get("item_type")
+            kind = f" ({item_type})" if item_type else ""
+            typer.echo(f"\n**[{number}] {item['reference']}{kind}{label}**")
+            if item.get("locator"):
+                typer.echo(item["locator"])
+            description = item.get("description")
+            if isinstance(description, str) and description.startswith("coverage: "):
+                typer.echo(description)
+            elif item.get("coverage"):
+                typer.echo(f"coverage: {item['coverage']}")
+            for line in item["excerpt"].splitlines():
+                typer.echo(f"> {line}")
 
 
 def _print_sync_result(result) -> None:
@@ -224,6 +337,140 @@ def _print_sync_result(result) -> None:
 
 
 @app.command()
+def search(
+    query: str,
+    limit: int = typer.Option(5, min=1, max=50),
+    as_json: bool = typer.Option(False, "--json"),
+    lexical: bool = typer.Option(False, "--lexical"),
+    debug: bool = typer.Option(False, "--debug", help="Show retrieval channels, scores, and exclusions."),
+) -> None:
+    """Retrieve cited passages directly from the live sources."""
+    if not query.strip():
+        raise typer.BadParameter("Provide a non-empty query.")
+    try:
+        config = load_config()
+        if config.backend_type == "ollama" and not lexical:
+            with OllamaClient(config.backend_url) as client:
+                backend = LocalResearch(config, local_index_path(), client)
+                matches = backend.search_expanded(query, limit=limit, debug=debug)
+        else:
+            matches = search_documents(scan_sources(config), query, limit=limit, debug=debug)
+    except (BackendError, ConfigError, SourceError) as exc:
+        if as_json:
+            typer.echo(json.dumps({"error": str(exc)}))
+        else:
+            console.print(escape(str(exc)), style="red")
+        raise typer.Exit(1) from exc
+    trace = None
+    debug_details = {}
+    if debug:
+        trace = matches.get("trace", [])
+        debug_details = {key: value for key, value in matches.items()
+                         if key not in {"results", "trace"}}
+        matches = matches.get("results", [])
+    result = {"status": "retrieved" if matches else "no_match", "evidence": matches}
+    if debug:
+        result["debug"] = {"candidates": trace, **debug_details}
+    if as_json:
+        typer.echo(json.dumps(result, ensure_ascii=False))
+    elif matches:
+        for item in matches:
+            typer.echo(f"{item['reference']} · {item['title']}\n{item['excerpt']}\n")
+        if debug:
+            typer.echo("Retrieval trace:")
+            for item in trace:
+                channel_scores = item.get("channel_scores", {})
+                channel_ranks = item.get("channel_ranks", {})
+                typer.echo(
+                    f"  {item['reference']} selected={item['selected']} reason={item['reason']} "
+                    f"bm25={item.get('bm25_score', channel_scores.get('bm25'))} "
+                    f"vector={channel_scores.get('vector')} ranks={channel_ranks}"
+                )
+    else:
+        typer.echo("No matching passages.")
+        if debug:
+            typer.echo("Retrieval trace:")
+            for item in trace:
+                typer.echo(
+                    f"  {item['reference']} selected={item['selected']} reason={item['reason']} "
+                    f"scores={item.get('channel_scores', {'bm25': item.get('bm25_score')})}"
+                )
+            if debug_details.get("rejected_anchor"):
+                typer.echo(f"Rejected unmatched entity: {debug_details['rejected_anchor']}")
+
+
+@app.command()
+def evaluate(
+    cases: Path, limit: int = typer.Option(3, min=1, max=50),
+    lexical: bool = typer.Option(False, "--lexical"),
+    answers: bool = typer.Option(False, "--answers"),
+) -> None:
+    """Measure retrieval or generated answers against a labeled JSON file."""
+    try:
+        prompts = json.loads(cases.read_text(encoding="utf-8-sig"))
+        config = load_config()
+        if answers and (lexical or config.backend_type != "ollama"):
+            raise ValueError("Answer evaluation requires the local Ollama backend.")
+        if config.backend_type == "ollama" and not lexical:
+            with OllamaClient(config.backend_url) as client:
+                backend = LocalResearch(config, local_index_path(), client)
+                if answers:
+                    result = evaluate_answers(lambda query: backend.ask(config.workspace, query), prompts)
+                else:
+                    result = evaluate_retrieval(
+                        lambda query: backend.search_expanded(query, limit=limit), prompts, limit,
+                    )
+        else:
+            documents = scan_sources(config)
+            result = evaluate_retrieval(
+                lambda query: search_documents(documents, query, limit=limit), prompts, limit,
+            )
+    except (BackendError, OSError, ValueError, ConfigError, SourceError) as exc:
+        typer.echo(json.dumps({"error": str(exc)}))
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(result, ensure_ascii=False))
+
+
+@app.command()
+def inventory(as_json: bool = typer.Option(False, "--json")) -> None:
+    """List the current source documents without contacting AnythingLLM."""
+    try:
+        config = load_config()
+        documents = scan_sources(config)
+    except (ConfigError, SourceError) as exc:
+        if as_json:
+            typer.echo(json.dumps({"error": str(exc)}))
+        else:
+            console.print(escape(str(exc)), style="red")
+        raise typer.Exit(1) from exc
+
+    entries = [
+        {
+            "reference": f"{doc.source_type.value}:{doc.source_key}",
+            "title": doc.title,
+            "coverage": doc.metadata.get("coverage"),
+            "doi": doc.metadata.get("doi") or None,
+        }
+        for doc in documents
+    ]
+    if as_json:
+        typer.echo(json.dumps({
+            "project": config.project_name,
+            "workspace": config.workspace,
+            "counts": dict(Counter(doc.source_type.value for doc in documents)),
+            "documents": entries,
+        }, ensure_ascii=False))
+        return
+
+    table = Table(title=f"Source inventory ({len(entries)} documents)")
+    for column in ("Reference", "Title", "Coverage"):
+        table.add_column(column)
+    for entry in entries:
+        table.add_row(escape(entry["reference"]), escape(entry["title"]), entry["coverage"] or "")
+    console.print(table)
+
+
+@app.command()
 def status() -> None:
     """Show the current sync state."""
     config = _require_config()
@@ -233,9 +480,22 @@ def status() -> None:
     table = Table(title="Synced documents")
     table.add_column("Source", style="bold")
     table.add_column("Documents", justify="right")
-    with State(state_db_path()) as state:
-        counts = state.counts()
-        errors = state.error_count()
+    errors = 0
+    if config.backend_type == "ollama":
+        try:
+            with OllamaClient(config.backend_url) as client:
+                report = LocalResearch(config, local_index_path(), client).status()
+        except BackendError as exc:
+            console.print(escape(str(exc)), style="red")
+            raise typer.Exit(1) from exc
+        counts = report["counts"]
+        console.print(f"Local index passages: {report['passages']}")
+        if report["indexed_at"]:
+            typer.echo(f"Last sync (UTC): {report['indexed_at']}")
+    else:
+        with State(state_db_path()) as state:
+            counts = state.counts()
+            errors = state.error_count()
     for source_type in ("code", "notes", "zotero"):
         table.add_row(source_type, str(counts.get(source_type, 0)))
     if errors:
@@ -258,7 +518,7 @@ def doctor() -> None:
         _print_doctor(results)
         raise typer.Exit(1)
 
-    config = load_config()
+    config = _require_config()
     results.append(("Configuration", True, str(config_path())))
 
     for label, path in (("Code folder", config.code_path), ("Notes folder", config.notes_path)):
@@ -269,11 +529,28 @@ def doctor() -> None:
         else:
             results.append((label, False, f"missing: {path}"))
 
-    if config.zotero_enabled and config.zotero_collection_key:
-        zotero_ok, zotero_detail = _check_zotero(config.zotero_collection_name)
+    if config.zotero_enabled and not config.zotero_collection_key:
+        results.append(("Zotero", False, "collection key missing"))
+    elif config.zotero_enabled:
+        zotero_ok, zotero_detail = _check_zotero(config.zotero_collection_key)
         results.append(("Zotero", zotero_ok, zotero_detail))
     else:
         results.append(("Zotero", True, "not configured"))
+
+    if config.backend_type == "ollama":
+        try:
+            with OllamaClient(config.backend_url) as client:
+                models = client.models()
+            results.append(("Ollama", True, config.backend_url))
+            for label, model in (("Embeddings", config.embedding_model), ("Chat", config.chat_model)):
+                detail = model if model in models else f"run 'ollama pull {model}'"
+                results.append((label, model in models, detail))
+        except BackendError as exc:
+            results.append(("Ollama", False, str(exc)))
+        _print_doctor(results)
+        if any(not ok for _, ok, _ in results):
+            raise typer.Exit(1)
+        return
 
     sqlite_ok = _check_sqlite()
     results.append(("SQLite", sqlite_ok, str(state_db_path())))
@@ -313,16 +590,17 @@ def _check_sqlite() -> bool:
         return False
 
 
-def _check_zotero(collection_name: str | None) -> tuple[bool, str]:
-    client = ZoteroClient()
+def _check_zotero(collection_key: str) -> tuple[bool, str]:
     try:
-        if client.is_available():
-            return True, collection_name or "available"
-        return False, "not running or Local API disabled"
-    except Exception as exc:  # pragma: no cover - defensive
+        with ZoteroClient() as client:
+            if not client.is_available():
+                return False, "not running or Local API disabled"
+            for collection in client.list_collections():
+                if collection["key"] == collection_key:
+                    return True, collection["name"]
+        return False, f"collection '{collection_key}' not found"
+    except ZoteroError as exc:
         return False, str(exc)
-    finally:
-        client.close()
 
 
 @app.command()
@@ -332,15 +610,16 @@ def reset() -> None:
         console.print("[yellow]No configuration found; nothing to reset.[/yellow]")
         raise typer.Exit(0)
 
-    confirmed = questionary.confirm(
-        "Delete local sync state? Documents already in AnythingLLM must be "
-        "removed manually in its UI.",
-        default=False,
-    ).ask()
+    config = _require_config()
+    local = config.backend_type == "ollama"
+    message = "Delete the local search index?" if local else (
+        "Delete local sync state? Documents already in AnythingLLM must be removed manually in its UI."
+    )
+    confirmed = questionary.confirm(message, default=False).ask()
     if not confirmed:
         raise typer.Exit(0)
 
-    db_path = state_db_path()
+    db_path = local_index_path() if local else state_db_path()
     if db_path.exists():
         db_path.unlink()
         console.print("[green]Sync state reset.[/green]")

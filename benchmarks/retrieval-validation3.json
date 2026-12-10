@@ -1,0 +1,93 @@
+[
+  {
+    "query": "Which source applies context-aware maximum mean discrepancy to drift detection?",
+    "expected_references": [
+      "zotero:S2SXATJG"
+    ]
+  },
+  {
+    "query": "Que publicacion explica la prueba KS aplicada a datos perfilados para detectar drift?",
+    "expected_references": [
+      "zotero:P9N938UB"
+    ]
+  },
+  {
+    "query": "Which Zotero entry is a computer program for TCPDBench?",
+    "expected_references": [
+      "zotero:4DP479EG"
+    ]
+  },
+  {
+    "query": "Which journal article surveys methods for change-point detection in time series?",
+    "expected_references": [
+      "zotero:VBF6LSA3"
+    ]
+  },
+  {
+    "query": "Que revision de Zotero selecciona metodos offline de deteccion de puntos de cambio?",
+    "expected_references": [
+      "zotero:VIR3U874"
+    ]
+  },
+  {
+    "query": "Which webpage explains limitations of basic statistical drift tests?",
+    "expected_references": [
+      "zotero:BMHBTVCR"
+    ]
+  },
+  {
+    "query": "En que nota se plantea analizar estabilidad, degradacion y ruptura de modelos secuenciales?",
+    "expected_references": [
+      "notes:tfg planteamiento nuevo tfg.md"
+    ]
+  },
+  {
+    "query": "Which local note describes SHIFT as finding affected subgroups and explaining the responsible variables?",
+    "expected_references": [
+      "notes:SHIFT.md"
+    ]
+  },
+  {
+    "query": "Which Python source contains the prediction and label arrays for the synthetic evaluation?",
+    "expected_references": [
+      "code:evaluacion.py"
+    ]
+  },
+  {
+    "query": "Find the webpage about limitations of basic drift tests and the script that computes our synthetic accuracy.",
+    "expected_references": [
+      "zotero:BMHBTVCR",
+      "code:evaluacion.py"
+    ],
+    "require_all_references": true
+  },
+  {
+    "query": "Which paper directly presents DDM or EDDM as detection strategies, rather than mentioning them only in related work?",
+    "expected_references": [
+      "zotero:DUJBF5CK"
+    ],
+    "forbidden_references": [
+      "zotero:IIUXNEF4"
+    ]
+  },
+  {
+    "query": "What AUPRC did the classifier reach on Neptune?",
+    "expected_references": []
+  },
+  {
+    "query": "Which source reports calibration for batch KDX-5831 on Saturn?",
+    "expected_references": []
+  },
+  {
+    "query": "What result did the invented AstroDrift-X benchmark get on dataset Triton?",
+    "expected_references": []
+  },
+  {
+    "query": "Relate the context-aware MMD paper to the note that describes SHIFT's subgroup analysis.",
+    "expected_references": [
+      "zotero:S2SXATJG",
+      "notes:SHIFT.md"
+    ],
+    "require_all_references": true
+  }
+]

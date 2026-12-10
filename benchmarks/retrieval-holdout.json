@@ -1,0 +1,17 @@
+[
+  {"query": "Which local note compares PELT with Bayesian IGMC for regime changes?", "expected_references": ["notes:detectar cambio de regimen.md"]},
+  {"query": "¿Qué nota recomienda mantener fijo el entrenamiento y probar periodos normales, de estrés y transición?", "expected_references": ["notes:Formas de split.md"]},
+  {"query": "Which note explains that low error and unstable behavior can occur separately?", "expected_references": ["notes:inestabilidad del modelo.md"]},
+  {"query": "Which Zotero record is a computer-program entry for TCPDBench?", "expected_references": ["zotero:4DP479EG"]},
+  {"query": "Which Zotero webpage describes ADWIN for changing data streams?", "expected_references": ["zotero:NNXQRKV8"]},
+  {"query": "Where is the notebook example that detects context drift in ECG data?", "expected_references": ["zotero:TEJIVEH5"]},
+  {"query": "Which script stores prediction and label arrays whose accuracy is four correct out of five?", "expected_references": ["code:evaluacion.py"]},
+  {"query": "Which source says that one work proposes a supervised procedure for calibrating a metric matrix?", "expected_references": ["zotero:VIR3U874"]},
+  {"query": "Which source compares KS, PSI, Wasserstein, KL, and Jensen-Shannon tests?", "expected_references": ["zotero:RL7G284K"]},
+  {"query": "Connect the note about PELT and Bayesian IGMC with the Zotero review of offline change-point methods.", "expected_references": ["notes:detectar cambio de regimen.md", "zotero:VIR3U874"], "require_all_references": true},
+  {"query": "Find the Python script with the prediction arrays and the report that states the synthetic classifier's accuracy.", "expected_references": ["code:evaluacion.py", "code:memoria.tex"], "require_all_references": true},
+  {"query": "Which source explains DDM's binomial error-rate monitoring instead of merely citing the acronym?", "expected_references": ["zotero:DUJBF5CK"], "forbidden_references": ["zotero:IIUXNEF4"]},
+  {"query": "What AUROC did the model achieve on Io?", "expected_references": []},
+  {"query": "Which source reports batch calibration for invented identifier ZM-710493?", "expected_references": []},
+  {"query": "What false-discovery score did AstroDrift-9 obtain on Mars?", "expected_references": []}
+]
