@@ -493,6 +493,7 @@ def benchmark_scifact(
     refresh: bool = typer.Option(False, "--refresh", help="Download the official dataset release again."),
     answers: bool = typer.Option(False, "--answers", help="Run end-to-end verdict and citation QA with Ollama."),
     product_answers: bool = typer.Option(False, "--product-answers", help="Run sampled claims through LocalResearch.ask and its citation audit."),
+    chat_model: str | None = typer.Option(None, "--chat-model", help="Override the configured Ollama chat model for a benchmark run."),
     max_cases: int | None = typer.Option(None, min=1, max=300, help="Limit QA cases; default evaluates all dev claims."),
     skip_cases: int = typer.Option(0, min=0, max=299, help="Skip a deterministic stratified prefix (for a clean QA holdout)."),
     rerun_answers: bool = typer.Option(False, "--rerun-answers", help="Ignore cached QA outputs and recompute."),
@@ -510,6 +511,8 @@ def benchmark_scifact(
                 config = load_config()
                 if config.backend_type != "ollama":
                     raise ValueError("SciFact answer evaluation requires the configured Ollama backend.")
+                if chat_model:
+                    config.chat_model = chat_model
                 with OllamaClient(config.backend_url) as client:
                     if product_answers:
                         report = evaluate_scifact_product_answers(

@@ -511,14 +511,7 @@ def evaluate_scifact_product_answers(
     engine.search = controlled_search
     rows = []
     for row in selected:
-        question = (
-            "Judge the exact statement against the retrieved papers. Start your answer with "
-            "exactly one label: SUPPORTS, CONTRADICTS, or NOT ENOUGH EVIDENCE. Use only a "
-            "direct result about the same exposure, population, outcome, and direction; do not "
-            "infer or restate the claim as a finding. Cite the sentence that establishes the "
-            "label, or abstain when no direct evidence is present. "
-            f"Statement: {row['claim']}"
-        )
+        question = f"Contrasta esta afirmación. Afirmación: {row['claim']}"
         answer = engine.ask(
             config.workspace, question, source_type="zotero",
             retrieval_query=row["claim"],
@@ -538,6 +531,10 @@ def evaluate_scifact_product_answers(
             "predicted_verdict": predicted, "answer_status": answer.get("status"),
             "answer": answer.get("answer"), "gold_evidence": sorted(gold_refs),
             "retrieved_references": retrieved_refs, "cited_references": cited_refs,
+            "cited_evidence": [
+                {key: item.get(key) for key in ("reference", "title", "relation", "excerpt")}
+                for item in answer.get("evidence", [])
+            ],
             "citation_hit": bool(set(cited_refs) & gold_refs),
             "correct": predicted == gold_verdict,
         })
@@ -561,6 +558,13 @@ def _stratified_claim_slice(claims: list[dict], maximum: int, skip: int) -> list
 
 
 def _product_verdict(answer: dict) -> str:
+    verdict = answer.get("verdict")
+    if verdict in {"SUPPORTED", "CONTRADICTED", "MIXED_EVIDENCE", "INSUFFICIENT_EVIDENCE"}:
+        return {
+            "SUPPORTED": "SUPPORT", "CONTRADICTED": "CONTRADICT",
+            "MIXED_EVIDENCE": "NOT_ENOUGH_INFO",
+            "INSUFFICIENT_EVIDENCE": "NOT_ENOUGH_INFO",
+        }[verdict]
     text = " ".join(str(claim.get("statement", "")) for claim in answer.get("claims", []))
     if answer.get("status") == "no_evidence" or re.search(
         r"\b(?:insufficient evidence|not enough evidence|cannot determine|no evidence|"

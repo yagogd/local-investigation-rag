@@ -13,7 +13,8 @@ from research_rag.backends.base import BackendError
 from research_rag.config import Config, local_index_path, save_config
 from research_rag.local import LocalResearch
 from research_rag.local import (
-    _CODE_REQUEST, _PAPER_DISCOVERY_QUESTION, _add_targeted_source_claims,
+    _CLAIM_VERIFICATION_QUESTION, _CODE_REQUEST, _PAPER_DISCOVERY_QUESTION,
+    _add_targeted_source_claims,
     _explicit_zotero_reference, _render_answer,
     _similarity, _supports_query_constraints,
     _validated_answer,
@@ -282,6 +283,70 @@ def test_ask_expands_queries_after_an_empty_initial_search():
     assert expanded == ["Pregunta en español"]
     assert result["status"] == "retrieved"
     assert result["evidence"] == [evidence_passage]
+
+
+def test_ask_verifies_claim_and_derives_verdict_only_from_audited_exact_quotes():
+    class Client:
+        calls = 0
+
+        def chat(self, model, system, prompt, schema):
+            self.calls += 1
+            if self.calls == 1:
+                assert "X increases Y" in prompt
+                return {"claim": "X increases Y", "evidence": [
+                    {"passage_id": 1, "relation": "CONTRADICTS", "excerpt_ids": [3]},
+                    {"passage_id": 999, "relation": "SUPPORTS", "excerpt_ids": [1]},
+                ]}
+            return {"accepted": [1]}
+
+    client = Client()
+    backend = LocalResearch(
+        Config(backend_type="ollama", backend_url="http://ollama.test"),
+        Path("unused-index.json"), client,
+    )
+    backend.search = lambda query, **kwargs: [{
+        "reference": "zotero:SOURCE01", "title": "Study", "coverage": "full_text",
+        "locator": "zotero://select/library/items/SOURCE01",
+        "excerpt": "Study\n\nThe experiment measured X.\n\nX decreased Y in the treatment group.",
+    }]
+
+    result = backend.ask(
+        backend.config.workspace,
+        "Contrasta esta afirmación: X increases Y",
+    )
+
+    assert _CLAIM_VERIFICATION_QUESTION.search("Contrasta esta afirmación")
+    assert result["status"] == "retrieved"
+    assert result["verdict"] == "CONTRADICTED"
+    assert result["evidence"] == [{
+        "reference": "zotero:SOURCE01", "title": "Study", "coverage": "full_text",
+        "locator": "zotero://select/library/items/SOURCE01",
+        "relation": "CONTRADICTS", "excerpt": "X decreased Y in the treatment group.",
+    }]
+    assert client.calls == 2
+
+
+def test_claim_verification_downgrades_unreviewed_or_missing_citations_to_abstention():
+    class Client:
+        def chat(self, model, system, prompt, schema):
+            if "candidates" in prompt:
+                return {"accepted": []}
+            return {"claim": "The claim", "evidence": [
+                {"passage_id": 1, "relation": "SUPPORTS", "excerpt_ids": [1]},
+            ]}
+
+    backend = LocalResearch(
+        Config(backend_type="ollama", backend_url="http://ollama.test"),
+        Path("unused-index.json"), Client(),
+    )
+    backend.search = lambda query, **kwargs: [{
+        "reference": "zotero:SOURCE01", "title": "Study",
+        "excerpt": "Study\n\nA finding.",
+    }]
+    result = backend.ask(backend.config.workspace, "Is it true that The claim?")
+    assert result["status"] == "no_evidence"
+    assert result["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert result["evidence"] == []
 
 
 def test_semantic_screen_rejects_weak_inference_but_keeps_supported_fact():
