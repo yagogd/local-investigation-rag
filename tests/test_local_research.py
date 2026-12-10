@@ -292,6 +292,7 @@ def test_ask_verifies_claim_and_derives_verdict_only_from_audited_exact_quotes()
         def chat(self, model, system, prompt, schema):
             self.calls += 1
             if self.calls == 1:
+                assert model == "qwen2.5:7b"
                 assert "X increases Y" in prompt
                 return {"claim": "X increases Y", "evidence": [
                     {"passage_id": 1, "relation": "CONTRADICTS", "excerpt_ids": [3]},
