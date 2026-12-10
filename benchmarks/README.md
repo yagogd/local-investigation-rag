@@ -176,30 +176,31 @@ this corpus and should not be read as a general benchmark across collections.
 
 ## Structured claim verification (2026-12-10)
 
-The product now recognizes prompts such as `Contrasta esta afirmación: ...` and
-returns a structured verdict plus source passages labeled `SUPPORTS` or
+The product recognizes prompts such as `Contrasta esta afirmación: ...` and
+returns a structured verdict plus exact source passages labeled `SUPPORTS` or
 `CONTRADICTS`. The verdict is derived only after a second audit accepts the
-exact quoted passages; otherwise the result is `INSUFFICIENT_EVIDENCE`.
+quoted passages; otherwise it returns `INSUFFICIENT_EVIDENCE`. Verification
+uses the three highest-ranked passages to reduce noise from marginal results.
 
-On the next 60 stratified claims, before adding polarity examples, Qwen2.5 7B
-reached 60.0% accuracy and 0.562 macro-F1. Retrieval evidence recall was
-87.5%, abstention accuracy 80%, answerable citation recall 50%, citation
-precision 64.5%, and false citations on no-evidence claims 20%. A further
-unseen 30-case slice with explicit polarity examples reached 56.7% accuracy
-and 0.461 macro-F1; contradiction recall was 0/10. The extra examples did not
-fix direction-of-effect reasoning, so the score was not an improvement.
+On one 30-case stratified slice with 13 SUPPORT, 4 CONTRADICT, and 13
+NOT_ENOUGH_INFO claims, top-3 verification reached 73.3% accuracy and 0.715
+macro-F1. BM25 evidence recall was 82.4%; abstention accuracy was 92.3%;
+answerable citation recall 47.1%; citation precision 80.0%; and the false
+citation rate on no-evidence claims was 7.7%. Top-5 on the same slice had
+identical accuracy, 0.696 macro-F1, 15.4% false citations, and 75% citation
+precision. This is a promising small-sample tradeoff, not a general result;
+the slice contains only four contradiction cases.
 
-An alternative run with the installed `deepseek-r1:14b` model on 30 further
-claims abstained on all answerable cases (0% citation recall, 100% abstention
-accuracy on no-evidence cases). It is not a suitable default for this task in
-the current configuration. The 7B model remains configured.
-
-Inspect per-case evidence with:
+Earlier product-mode benchmark runs reported an incorrect retrieval limit: the
+product passed more passages to the model than the `--limit` value indicated.
+Those measurements are discarded. The corrected runner caps context at three
+and reports the effective retrieval limit. Use a fresh stratified slice for
+the next evaluation:
 
 ```powershell
-python -m research_rag benchmark scifact --product-answers --skip-cases 30 --max-cases 30 --json
+python -m research_rag benchmark scifact --product-answers --max-cases 30 --json
 ```
 
-These are small, sequential development slices, not an independent final
-benchmark. They show that structured evidence and the second audit help expose
-failures, but neither answer correctness nor citation fidelity is solved yet.
+The benchmark uses a biomedical verification task; it does not establish
+quality across other fields. Continue collecting independent claims and
+inspect per-case citations before treating this feature as reliable.

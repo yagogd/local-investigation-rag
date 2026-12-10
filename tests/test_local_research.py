@@ -305,11 +305,17 @@ def test_ask_verifies_claim_and_derives_verdict_only_from_audited_exact_quotes()
         Config(backend_type="ollama", backend_url="http://ollama.test"),
         Path("unused-index.json"), client,
     )
-    backend.search = lambda query, **kwargs: [{
+    searched = []
+
+    def search(query, **kwargs):
+        searched.append((query, kwargs))
+        return [{
         "reference": "zotero:SOURCE01", "title": "Study", "coverage": "full_text",
         "locator": "zotero://select/library/items/SOURCE01",
         "excerpt": "Study\n\nThe experiment measured X.\n\nX decreased Y in the treatment group.",
-    }]
+        }]
+
+    backend.search = search
 
     result = backend.ask(
         backend.config.workspace,
@@ -319,6 +325,7 @@ def test_ask_verifies_claim_and_derives_verdict_only_from_audited_exact_quotes()
     assert _CLAIM_VERIFICATION_QUESTION.search("Contrasta esta afirmación")
     assert result["status"] == "retrieved"
     assert result["verdict"] == "CONTRADICTED"
+    assert searched[0][1]["limit"] == 3
     assert result["evidence"] == [{
         "reference": "zotero:SOURCE01", "title": "Study", "coverage": "full_text",
         "locator": "zotero://select/library/items/SOURCE01",

@@ -496,13 +496,14 @@ def evaluate_scifact_product_answers(
     """
     import tempfile
 
-    from research_rag.local import LocalResearch
+    from research_rag.local import LocalResearch, _VERIFY_CONTEXT_PASSAGES
 
     selected = _stratified_claim_slice(claims, max_cases, skip_cases)
     engine = LocalResearch(config, Path(tempfile.gettempdir()) / "research-rag-sci-fact-no-index.json", client)
+    retrieval_limit = min(limit, _VERIFY_CONTEXT_PASSAGES)
 
     def controlled_search(query, *, limit=10, source_type=None, extra_passages=0):
-        hits = retriever(query, limit=limit)
+        hits = retriever(query, limit=min(limit, retrieval_limit))
         for hit in hits:
             hit.setdefault("coverage", "abstract")
             hit.setdefault("item_type", "benchmark-paper")
@@ -524,7 +525,7 @@ def evaluate_scifact_product_answers(
             if any(item.get("label") in {"SUPPORT", "CONTRADICT"} for item in entries)
         }
         cited_refs = sorted({item.get("reference") for item in answer.get("evidence", []) if item.get("reference")})
-        retrieved = retriever(row["claim"], limit=limit)
+        retrieved = retriever(row["claim"], limit=retrieval_limit)
         retrieved_refs = [item["reference"] for item in retrieved]
         rows.append({
             "id": row["id"], "claim": row["claim"], "gold_verdict": gold_verdict,
@@ -541,7 +542,7 @@ def evaluate_scifact_product_answers(
     return _scifact_answer_metrics(
         rows, config.chat_model,
         retrieval_evidence_recall_at_k=_retrieval_recall(rows),
-        limit=limit, benchmark="SciFact full product answer + citation audit",
+        limit=retrieval_limit, benchmark="SciFact full product answer + citation audit",
     )
 
 

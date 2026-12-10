@@ -1,6 +1,7 @@
 import json
 
 from research_rag import benchmarks
+from research_rag.config import Config
 from research_rag.models import SourceType
 from research_rag.normalize import build_document
 
@@ -130,6 +131,33 @@ def test_scifact_answer_eval_reports_accuracy_citations_and_abstention():
     assert report["retrieval_evidence_recall_at_k"] == 1.0
     assert report["answerable_evidence_selection_rate"] == 1.0
     assert report["evidence_quote_validity"] == 1.0
+
+
+def test_scifact_product_eval_enforces_effective_three_passage_context():
+    class Client:
+        def chat(self, model, system, prompt, schema):
+            return {"claim": "Unanswerable claim", "evidence": []}
+
+    class Retriever:
+        limits = []
+
+        def __call__(self, query, *, limit):
+            self.limits.append(limit)
+            return [{
+                "reference": "zotero:scifact-1", "title": "Paper",
+                "excerpt": "Paper\n\nAn unrelated result.",
+            }]
+
+    retriever = Retriever()
+    report = benchmarks.evaluate_scifact_product_answers(
+        [{"id": 1, "claim": "Unanswerable claim", "evidence": {}}],
+        [_doc("scifact-1")], retriever, Client(), Config(backend_type="ollama"),
+        limit=5, max_cases=1,
+    )
+
+    assert retriever.limits == [3, 3]
+    assert report["limit"] == 3
+    assert report["results"][0]["predicted_verdict"] == "NOT_ENOUGH_INFO"
 
 
 def test_synthetic_generation_requires_exact_quote_and_answer_grounding():

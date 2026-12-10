@@ -27,6 +27,7 @@ _MIN_FACT_SIMILARITY = 0.62
 _MIN_INFERENCE_SIMILARITY = 0.69
 _BATCH_SIZE = 24
 _CONTEXT_PASSAGES = 10
+_VERIFY_CONTEXT_PASSAGES = 3
 _NO_EVIDENCE = {"status": "no_evidence", "answer": None, "evidence": [], "claims": []}
 _PLANNING_LANGUAGE = re.compile(
     r"(?m)^(?:#{1,6}\s*)?(?:objetivos?|pasos|plan de trabajo|trabajo futuro)\b"
@@ -780,7 +781,7 @@ class LocalResearch:
         match = _CLAIM_TEXT.search(question)
         claim = match.group(1).strip().strip('"\'“”‘’') if match else question.strip()
         query = retrieval_query or claim
-        hits = self.search(query, limit=_CONTEXT_PASSAGES, source_type=source_type, extra_passages=3)
+        hits = self.search(query, limit=_VERIFY_CONTEXT_PASSAGES, source_type=source_type, extra_passages=0)
         if not hits:
             return {
                 "status": "no_evidence", "answer": None, "claim": claim,
