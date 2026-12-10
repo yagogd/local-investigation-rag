@@ -359,6 +359,22 @@ def test_claim_verification_downgrades_unreviewed_or_missing_citations_to_absten
     assert result["evidence"] == []
 
 
+def test_cli_displays_claim_relation_next_to_each_citation(capsys):
+    cli._print_answer({
+        "status": "retrieved",
+        "answer": "**CONTRADICTED / CONTRADICHA**\n\nClaim: X increases Y",
+        "evidence": [{
+            "reference": "zotero:SOURCE01", "relation": "CONTRADICTS",
+            "excerpt": "X decreased Y.",
+        }],
+    })
+
+    output = capsys.readouterr().out
+    assert "CONTRADICTED / CONTRADICHA" in output
+    assert "Relación con la afirmación: contradice (CONTRADICTS)" in output
+    assert "> X decreased Y." in output
+
+
 def test_semantic_screen_rejects_weak_inference_but_keeps_supported_fact():
     class SimilarityClient:
         def embed(self, model, texts, *, cpu=False):

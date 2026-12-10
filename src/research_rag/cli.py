@@ -316,6 +316,10 @@ def _print_answer(result: dict) -> None:
             item_type = item.get("item_type")
             kind = f" ({item_type})" if item_type else ""
             typer.echo(f"\n**[{number}] {item['reference']}{kind}{label}**")
+            relation = item.get("relation")
+            if relation in {"SUPPORTS", "CONTRADICTS"}:
+                relation_label = "apoya" if relation == "SUPPORTS" else "contradice"
+                typer.echo(f"Relación con la afirmación: {relation_label} ({relation})")
             if item.get("locator"):
                 typer.echo(item["locator"])
             description = item.get("description")
