@@ -1,4 +1,6 @@
+import io
 import json
+import tarfile
 
 from research_rag import benchmarks
 from research_rag.config import Config
@@ -84,6 +86,39 @@ def test_scifact_retrieval_uses_evidence_docs_and_skips_unanswerable_claims():
     assert report["evidence_labeled_cases"] == 1
     assert report["unanswerable_claims_excluded"] == 1
     assert report["hits"] == 1
+
+
+def test_load_scifact_caches_separately_labeled_train_claims(tmp_path, monkeypatch):
+    payloads = {
+        "corpus.jsonl": [{"doc_id": 24, "title": "Paper", "abstract": ["A result."]}],
+        "claims_dev.jsonl": [{"id": 1, "claim": "dev", "evidence": {}}],
+        "claims_train.jsonl": [{"id": 2, "claim": "train", "evidence": {
+            "24": [{"label": "CONTRADICT"}],
+        }}],
+    }
+    archive_bytes = io.BytesIO()
+    with tarfile.open(fileobj=archive_bytes, mode="w:gz") as archive:
+        for name, rows in payloads.items():
+            data = ("\n".join(json.dumps(row) for row in rows) + "\n").encode()
+            info = tarfile.TarInfo(f"data/{name}")
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+
+    class Response:
+        content = archive_bytes.getvalue()
+
+        @staticmethod
+        def raise_for_status():
+            pass
+
+    monkeypatch.setattr(benchmarks.httpx, "get", lambda *a, **k: Response())
+    docs, dev, _ = benchmarks.load_scifact(tmp_path)
+    train = benchmarks.load_scifact_training_claims(tmp_path)
+
+    assert len(docs) == 1
+    assert dev[0]["claim"] == "dev"
+    assert train[0]["claim"] == "train"
+    assert train[0]["evidence"]["24"][0]["label"] == "CONTRADICT"
 
 
 def test_scifact_answer_eval_reports_accuracy_citations_and_abstention():

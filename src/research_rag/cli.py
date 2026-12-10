@@ -21,7 +21,7 @@ from research_rag.backends.base import BackendError
 from research_rag.backends.ollama import OllamaClient
 from research_rag.benchmarks import (
     _PreparedBM25, evaluate_litqa2_retrieval, evaluate_scifact_answers,
-    evaluate_scifact_product_answers,
+    evaluate_scifact_product_answers, load_scifact_training_claims,
     evaluate_scifact_retrieval, generate_local_cases, load_litqa2, load_scifact,
     save_cases,
 )
@@ -490,12 +490,13 @@ def benchmark_litqa2(
 @benchmark_app.command("scifact")
 def benchmark_scifact(
     limit: int = typer.Option(5, min=1, max=50),
+    split: str = typer.Option("dev", "--split", help="SciFact claim split: dev or train."),
     refresh: bool = typer.Option(False, "--refresh", help="Download the official dataset release again."),
     answers: bool = typer.Option(False, "--answers", help="Run end-to-end verdict and citation QA with Ollama."),
     product_answers: bool = typer.Option(False, "--product-answers", help="Run sampled claims through LocalResearch.ask and its citation audit."),
     chat_model: str | None = typer.Option(None, "--chat-model", help="Override the configured Ollama chat model for a benchmark run."),
-    max_cases: int | None = typer.Option(None, min=1, max=300, help="Limit QA cases; default evaluates all dev claims."),
-    skip_cases: int = typer.Option(0, min=0, max=299, help="Skip a deterministic stratified prefix (for a clean QA holdout)."),
+    max_cases: int | None = typer.Option(None, min=1, max=809, help="Limit QA cases; product mode defaults to a stratified sample of 30."),
+    skip_cases: int = typer.Option(0, min=0, max=808, help="Skip a deterministic stratified prefix (for a clean QA holdout)."),
     rerun_answers: bool = typer.Option(False, "--rerun-answers", help="Ignore cached QA outputs and recompute."),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
@@ -503,6 +504,10 @@ def benchmark_scifact(
     try:
         cache_dir = local_index_path().parent / "benchmarks"
         documents, claims, _ = load_scifact(cache_dir, refresh=refresh)
+        if split == "train":
+            claims = load_scifact_training_claims(cache_dir)
+        elif split != "dev":
+            raise ValueError("SciFact split must be either 'dev' or 'train'.")
         retriever = _PreparedBM25(documents)
         try:
             if answers and product_answers:
@@ -533,6 +538,8 @@ def benchmark_scifact(
                 )
         finally:
             retriever.close()
+        report["dataset_split"] = split
+        report["dataset_cases"] = len(claims)
     except (BackendError, OSError, ValueError) as exc:
         typer.echo(json.dumps({"error": str(exc)}, ensure_ascii=False))
         raise typer.Exit(1) from exc
@@ -542,7 +549,7 @@ def benchmark_scifact(
         typer.echo(
             f"SciFact RAG: accuracy {report['accuracy']:.1%}, macro-F1 "
             f"{report['macro_f1']:.3f}, n={report['evaluated_cases']} "
-            f"(model {report['model']}, BM25 top-{limit})."
+            f"(model {report['model']}, BM25 top-{report['limit']})."
         )
         typer.echo(
             f"Abstention accuracy: {report['abstention_accuracy']:.1%}; "

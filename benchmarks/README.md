@@ -133,6 +133,7 @@ path, including its similarity screen and second-stage citation audit, use:
 
 ```powershell
 python -m research_rag benchmark scifact --product-answers --max-cases 30 --json
+python -m research_rag benchmark scifact --split train --product-answers --max-cases 90 --json
 ```
 
 On 2026-12-10, this run retrieved an annotated evidence paper in the top five
@@ -204,3 +205,13 @@ python -m research_rag benchmark scifact --product-answers --max-cases 30 --json
 The benchmark uses a biomedical verification task; it does not establish
 quality across other fields. Continue collecting independent claims and
 inspect per-case citations before treating this feature as reliable.
+
+On 90 labeled claims from SciFact's separate train split (30 per verdict), the
+corrected top-3 product route reached 55.6% accuracy and 0.541 macro-F1.
+Retrieval evidence recall was 88.3%; abstention accuracy 86.7%; citation recall
+35.0%; citation precision 85.2%; and false citations on unanswerable claims
+13.3%. Contradiction recall was 26.7% (8/30), even though BM25 retrieved a gold
+paper for 27/30 contradictory claims. Thus answer-side relation judgment and
+coverage remain the largest measured weaknesses. This split was not used in
+prompt iteration, but it is the benchmark's training split, not a held-out test
+set; treat it as a new development evaluation, not a final generalization score.

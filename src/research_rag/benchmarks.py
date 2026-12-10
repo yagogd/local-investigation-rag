@@ -147,7 +147,8 @@ def load_scifact(cache_dir: Path, *, refresh: bool = False) -> tuple[list, list[
     digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
     try:
         with tarfile.open(archive_path, mode="r:gz") as archive:
-            wanted = {"corpus.jsonl", "claims_dev.jsonl"}
+            required = {"corpus.jsonl", "claims_dev.jsonl"}
+            wanted = required | {"claims_train.jsonl"}
             content = {}
             for member in archive.getmembers():
                 # Read only exact expected files, never extract untrusted paths.
@@ -156,10 +157,11 @@ def load_scifact(cache_dir: Path, *, refresh: bool = False) -> tuple[list, list[
                     stream = archive.extractfile(member)
                     if stream:
                         content[name] = stream.read().decode("utf-8")
-        if set(content) != wanted:
+        if not required.issubset(content):
             raise ValueError("SciFact archive is missing corpus.jsonl or claims_dev.jsonl")
         corpus = [json.loads(line) for line in content["corpus.jsonl"].splitlines() if line.strip()]
         claims = [json.loads(line) for line in content["claims_dev.jsonl"].splitlines() if line.strip()]
+        training_claims = [json.loads(line) for line in content.get("claims_train.jsonl", "").splitlines() if line.strip()]
     except (OSError, tarfile.TarError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"Invalid SciFact cache at {archive_path}: {exc}") from exc
     docs = []
@@ -184,9 +186,26 @@ def load_scifact(cache_dir: Path, *, refresh: bool = False) -> tuple[list, list[
         "license": SCIFACT_LICENSE,
         "archive_sha256": digest,
         "dev_claim_count": len(claims),
+        "train_claim_count": len(training_claims),
         "corpus_document_count": len(docs),
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if training_claims:
+        (cache_dir / "scifact-claims-train.json").write_text(
+            json.dumps(training_claims, ensure_ascii=False), encoding="utf-8",
+        )
     return docs, claims, digest
+
+
+def load_scifact_training_claims(cache_dir: Path) -> list[dict]:
+    """Load the separately labeled SciFact train split for fresh local evaluation."""
+    path = cache_dir / "scifact-claims-train.json"
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"SciFact train split is unavailable in cache: {path}") from exc
+    if not isinstance(rows, list) or not rows or any("evidence" not in row for row in rows):
+        raise ValueError(f"Invalid SciFact train split cache: {path}")
+    return rows
 
 
 def evaluate_scifact_retrieval(claims: list[dict], documents: list, retrieve, *, limit: int = 5) -> dict:
