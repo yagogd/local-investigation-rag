@@ -325,6 +325,8 @@ def test_ask_verifies_claim_and_derives_verdict_only_from_audited_exact_quotes()
     assert _CLAIM_VERIFICATION_QUESTION.search("Contrasta esta afirmación")
     assert result["status"] == "retrieved"
     assert result["verdict"] == "CONTRADICTED"
+    assert result["audit_trace"][0]["accepted"] is True
+    assert result["audit_trace"][0]["quote"] == "X decreased Y in the treatment group."
     assert searched[0][1]["limit"] == 3
     assert result["evidence"] == [{
         "reference": "zotero:SOURCE01", "title": "Study", "coverage": "full_text",

@@ -215,3 +215,20 @@ paper for 27/30 contradictory claims. Thus answer-side relation judgment and
 coverage remain the largest measured weaknesses. This split was not used in
 prompt iteration, but it is the benchmark's training split, not a held-out test
 set; treat it as a new development evaluation, not a final generalization score.
+
+After requiring the cited passage to cover every material part of the claim and
+to report outcomes rather than only methods, a later 90-case train-split sample
+(again 30 per verdict) scored 55.6% accuracy, 0.534 macro-F1, 96.7% abstention
+accuracy, and a 3.3% false-citation rate. Answerable citation recall was 30.0%
+and contradiction recall 26.7%. Across two strict-prompt 90-case batches,
+aggregate accuracy was 55.6%, macro-F1 0.533, abstention accuracy 96.7%,
+answerable citation recall 33.3%, citation precision 87.0%, and false-citation
+rate 3.3%. This favors cautious answers, but misses about two thirds of
+answerable claims and contradictions.
+
+On a further paired set of 90 claims, the strict prompt had 63.3% accuracy with
+both top-3 and top-5. Top-5 increased retrieval evidence recall from 78.9% to
+89.5%, with the same 45.6% answerable citation recall; citation precision was
+86.7% at top-3 and 83.9% at top-5. Top-3 remains the default because it gave
+slightly higher citation precision with less context. All these train-split
+experiments are development evidence, not an independent test benchmark.

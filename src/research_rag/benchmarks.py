@@ -555,6 +555,7 @@ def evaluate_scifact_product_answers(
                 {key: item.get(key) for key in ("reference", "title", "relation", "excerpt")}
                 for item in answer.get("evidence", [])
             ],
+            "audit_trace": answer.get("audit_trace", []),
             "citation_hit": bool(set(cited_refs) & gold_refs),
             "correct": predicted == gold_verdict,
         })
