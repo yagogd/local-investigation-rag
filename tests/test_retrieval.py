@@ -247,9 +247,13 @@ def test_answer_evaluation_checks_content_citation_and_abstention():
     withheld = {"answer": None, "status": "no_evidence", "evidence": []}
     report = evaluate_answers(lambda question: valid if question == "accuracy" else withheld, cases)
     assert report["passed"] == 2
+    assert report["metrics"]["answer_phrase_match_rate"] == 1.0
+    assert report["metrics"]["citation_structure_validity"] == 1.0
+    assert report["metrics"]["abstention_accuracy"] == 1.0
     invalid = {**valid, "evidence": [{"reference": "notes:unrelated.md"}]}
     report = evaluate_answers(lambda question: invalid, cases)
     assert report["passed"] == 0
+    assert report["metrics"]["citation_source_match"] == 0.0
 
 
 def test_answer_evaluation_checks_that_source_excerpts_support_required_terms():

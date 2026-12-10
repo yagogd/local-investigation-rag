@@ -192,6 +192,9 @@ def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
             and not missing_code and valid_citations
             if references else answer.get("status") == "no_evidence"
         )
+        abstention_correct = (
+            answer.get("status") == "no_evidence" if not references else None
+        )
         results.append({
             "query": query, "passed": passed, "status": answer.get("status"),
             "matched_references": sorted(matched), "missing_references": missing_references,
@@ -200,9 +203,33 @@ def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
             "missing_evidence_phrases": missing_evidence_phrases,
             "missing_claim_citations": missing_claim_citations,
             "missing_code": missing_code,
+            "answer_phrase_match": not missing if references else None,
+            "citation_structure_valid": valid_citations if references else None,
+            "citation_source_match": references_pass and not unexpected if references else None,
+            "evidence_phrase_support": not missing_evidence_phrases if references else None,
+            "evidence_phrase_labeled": bool(evidence_phrases) if references else False,
+            "abstention_correct": abstention_correct,
             "answer": answer["answer"],
         })
-    return {"passed": sum(case["passed"] for case in results), "total": len(results), "cases": results}
+    answerable = [case for case in results if case["answer_phrase_match"] is not None]
+    evidence_labeled = [case for case in answerable if case["evidence_phrase_labeled"]]
+    unanswerable = [case for case in results if case["abstention_correct"] is not None]
+
+    def rate(cases: list[dict], field: str) -> float | None:
+        return round(sum(bool(case[field]) for case in cases) / len(cases), 4) if cases else None
+
+    return {
+        "passed": sum(case["passed"] for case in results), "total": len(results),
+        "metrics": {
+            "answer_phrase_match_rate": rate(answerable, "answer_phrase_match"),
+            "citation_structure_validity": rate(answerable, "citation_structure_valid"),
+            "citation_source_match": rate(answerable, "citation_source_match"),
+            "evidence_phrase_support": rate(evidence_labeled, "evidence_phrase_support"),
+            "abstention_accuracy": rate(unanswerable, "abstention_correct"),
+            "unanswerable_cases": len(unanswerable),
+        },
+        "cases": results,
+    }
 
 
 def _normalize(text: str) -> str:

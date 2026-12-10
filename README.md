@@ -156,6 +156,29 @@ AnythingLLM connection. It prints references and metadata without document
 bodies. A source scan error stops synchronization before applying any changes.
 An unindexed Zotero attachment can still fall back to the abstract or metadata.
 
+## Evaluate retrieval and answers
+
+The repository includes two public evaluation entry points and a local
+synthetic diagnostic set. No hand-written labels are needed to run them:
+
+```powershell
+python -m research_rag benchmark scifact
+python -m research_rag benchmark litqa2
+python -m research_rag benchmark generate-local --limit 100
+python -m research_rag evaluate .research-rag/benchmarks/local-synthetic.json --answers
+```
+
+SciFact checks BM25 evidence retrieval over its public abstract corpus. LitQA2
+checks whether the configured collection retrieves the DOI-matched paper and
+reports collection coverage separately from recall. Neither public benchmark
+alone tests the quality of answers over every research field. `generate-local`
+creates questions from the current local index and saves each gold answer and
+exact supporting quote with its citation. Both are checked against the source
+passage, and the short gold answer must appear verbatim inside the quote. The generated examples
+are still unreviewed and may contain errors; use them to diagnose regressions,
+not as an independent score. More detail and metric scope are in
+[`benchmarks/README.md`](benchmarks/README.md).
+
 ## Development
 
 ```powershell

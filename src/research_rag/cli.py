@@ -19,6 +19,12 @@ from research_rag import __version__
 from research_rag.backends.anythingllm import AnythingLLMBackend
 from research_rag.backends.base import BackendError
 from research_rag.backends.ollama import OllamaClient
+from research_rag.benchmarks import (
+    _PreparedBM25, evaluate_litqa2_retrieval, evaluate_scifact_answers,
+    evaluate_scifact_product_answers,
+    evaluate_scifact_retrieval, generate_local_cases, load_litqa2, load_scifact,
+    save_cases,
+)
 from research_rag.config import (
     DEFAULT_BASE_URL,
     DEFAULT_OLLAMA_URL,
@@ -45,6 +51,8 @@ from research_rag.sync import run_sync, scan_sources
 from research_rag.util.folder_picker import pick_folder
 
 app = typer.Typer(add_completion=False, help="Local research assistant for evidence and project review.")
+benchmark_app = typer.Typer(add_completion=False, help="Run public and local QA evaluations.")
+app.add_typer(benchmark_app, name="benchmark")
 console = Console()
 
 
@@ -408,6 +416,8 @@ def evaluate(
     """Measure retrieval or generated answers against a labeled JSON file."""
     try:
         prompts = json.loads(cases.read_text(encoding="utf-8-sig"))
+        if isinstance(prompts, dict) and isinstance(prompts.get("cases"), list):
+            prompts = prompts["cases"]
         config = load_config()
         if answers and (lexical or config.backend_type != "ollama"):
             raise ValueError("Answer evaluation requires the local Ollama backend.")
@@ -429,6 +439,156 @@ def evaluate(
         typer.echo(json.dumps({"error": str(exc)}))
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(result, ensure_ascii=False))
+
+
+@benchmark_app.command("litqa2")
+def benchmark_litqa2(
+    limit: int = typer.Option(5, min=1, max=50),
+    refresh: bool = typer.Option(False, "--refresh", help="Download the pinned public split again."),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Evaluate retrieval for public LitQA2 papers present in the configured corpus."""
+    try:
+        config = load_config()
+        rows = load_litqa2(local_index_path().parent / "benchmarks", refresh=refresh)
+        documents = scan_sources(config)
+        if config.backend_type == "ollama":
+            with OllamaClient(config.backend_url) as client:
+                backend = LocalResearch(config, local_index_path(), client)
+                report = evaluate_litqa2_retrieval(
+                    rows, documents, lambda query: backend.search_expanded(query, limit=limit),
+                    limit=limit,
+                )
+        else:
+            report = evaluate_litqa2_retrieval(
+                rows, documents,
+                lambda query: search_documents(documents, query, limit=limit), limit=limit,
+            )
+    except (BackendError, OSError, ValueError, ConfigError, SourceError) as exc:
+        typer.echo(json.dumps({"error": str(exc)}, ensure_ascii=False))
+        raise typer.Exit(1) from exc
+    if as_json:
+        typer.echo(json.dumps(report, ensure_ascii=False))
+    else:
+        typer.echo(
+            f"LitQA2 public: {report['benchmark_cases']} preguntas; "
+            f"{report['covered_cases']} cubiertas por el corpus "
+            f"({report['corpus_coverage']:.1%})."
+        )
+        typer.echo(
+            f"Recall@{limit} entre papers presentes: "
+            f"{report['answerable_recall_at_limit']:.1%} "
+            f"({report['hits']}/{report['covered_cases']}); MRR "
+            f"{report['mean_reciprocal_rank']:.3f}."
+        )
+        typer.echo(
+            "Este comando mide recuperación por DOI, no exactitud de respuesta; "
+            "papers ausentes se cuentan como cobertura, no como fallos."
+        )
+
+
+@benchmark_app.command("scifact")
+def benchmark_scifact(
+    limit: int = typer.Option(5, min=1, max=50),
+    refresh: bool = typer.Option(False, "--refresh", help="Download the official dataset release again."),
+    answers: bool = typer.Option(False, "--answers", help="Run end-to-end verdict and citation QA with Ollama."),
+    product_answers: bool = typer.Option(False, "--product-answers", help="Run sampled claims through LocalResearch.ask and its citation audit."),
+    max_cases: int | None = typer.Option(None, min=1, max=300, help="Limit QA cases; default evaluates all dev claims."),
+    skip_cases: int = typer.Option(0, min=0, max=299, help="Skip a deterministic stratified prefix (for a clean QA holdout)."),
+    rerun_answers: bool = typer.Option(False, "--rerun-answers", help="Ignore cached QA outputs and recompute."),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Run the SciFact dev retrieval benchmark over its bundled abstract corpus."""
+    try:
+        cache_dir = local_index_path().parent / "benchmarks"
+        documents, claims, _ = load_scifact(cache_dir, refresh=refresh)
+        retriever = _PreparedBM25(documents)
+        try:
+            if answers and product_answers:
+                raise ValueError("Choose either --answers or --product-answers, not both.")
+            if answers or product_answers:
+                config = load_config()
+                if config.backend_type != "ollama":
+                    raise ValueError("SciFact answer evaluation requires the configured Ollama backend.")
+                with OllamaClient(config.backend_url) as client:
+                    if product_answers:
+                        report = evaluate_scifact_product_answers(
+                            claims, documents, retriever, client, config,
+                            limit=limit, max_cases=max_cases or 30, skip_cases=skip_cases,
+                        )
+                    else:
+                        report = evaluate_scifact_answers(
+                            claims, documents, retriever, client, config.chat_model,
+                            limit=limit, max_cases=max_cases, skip_cases=skip_cases,
+                            cache_path=cache_dir / "scifact-answer-cache.json",
+                            refresh_cache=rerun_answers,
+                        )
+            else:
+                report = evaluate_scifact_retrieval(
+                    claims, documents,
+                    lambda query: retriever(query, limit=limit), limit=limit,
+                )
+        finally:
+            retriever.close()
+    except (BackendError, OSError, ValueError) as exc:
+        typer.echo(json.dumps({"error": str(exc)}, ensure_ascii=False))
+        raise typer.Exit(1) from exc
+    if as_json:
+        typer.echo(json.dumps(report, ensure_ascii=False))
+    elif answers or product_answers:
+        typer.echo(
+            f"SciFact RAG: accuracy {report['accuracy']:.1%}, macro-F1 "
+            f"{report['macro_f1']:.3f}, n={report['evaluated_cases']} "
+            f"(model {report['model']}, BM25 top-{limit})."
+        )
+        typer.echo(
+            f"Abstention accuracy: {report['abstention_accuracy']:.1%}; "
+            f"retrieval evidence recall@{limit}: {report['retrieval_evidence_recall_at_k']:.1%}; "
+            f"cited evidence recall: {report['answerable_claim_citation_recall']:.1%}; "
+            f"citation precision: {report['citation_precision'] if report['citation_precision'] is not None else 'n/a'}."
+        )
+    else:
+        typer.echo(
+            f"SciFact dev: recall@{limit} {report['answerable_recall_at_limit']:.1%} "
+            f"({report['hits']}/{report['evidence_labeled_cases']} claims con evidencia); "
+            f"MRR {report['mean_reciprocal_rank']:.3f}."
+        )
+        typer.echo(
+            f"BM25 sobre {report['corpus_documents']} abstracts; "
+            f"{report['unanswerable_claims_excluded']} claims sin evidencia anotada excluidas."
+        )
+
+
+@benchmark_app.command("generate-local")
+def benchmark_generate_local(
+    limit: int = typer.Option(100, min=1, max=2000),
+    output: Path = typer.Option(Path(".research-rag/benchmarks/local-synthetic.json")),
+) -> None:
+    """Generate quote-grounded synthetic QA cases from the local Ollama index."""
+    try:
+        config = load_config()
+        if config.backend_type != "ollama":
+            raise ValueError("Synthetic case generation currently requires the local Ollama index.")
+        with OllamaClient(config.backend_url) as client:
+            backend = LocalResearch(config, local_index_path(), client)
+            index = backend._read_index()
+            if not index or not index.get("passages"):
+                raise ValueError("The local index is empty; run 'research-rag sync' first.")
+            cases = generate_local_cases(index["passages"], client, config.chat_model, limit=limit)
+        if not cases:
+            raise ValueError("The model produced no quote-validated cases; check the chat model and corpus.")
+        save_cases(output, cases, metadata={
+            "kind": "synthetic-unreviewed",
+            "source": "local indexed passages",
+            "count": len(cases),
+            "generator_model": config.chat_model,
+            "created_by": "research-rag benchmark generate-local",
+        })
+    except (BackendError, OSError, ValueError, ConfigError) as exc:
+        typer.echo(json.dumps({"error": str(exc)}, ensure_ascii=False))
+        raise typer.Exit(1) from exc
+    typer.echo(f"Generadas {len(cases)} preguntas con cita textual validada: {output}")
+    typer.echo("Son datos sintéticos sin revisión humana; úsalos para diagnóstico, no como holdout independiente.")
 
 
 @app.command()
