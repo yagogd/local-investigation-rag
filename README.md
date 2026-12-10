@@ -51,6 +51,11 @@ answer. Verify important claims
 against the cited sources before using them in the TFG. Run `sync` after
 source changes so subsequent queries can see them.
 
+For claim checks such as `research-rag ask "Contrasta esta afirmación: ..."`,
+the Ollama backend returns a verdict and labels each cited passage as supporting
+or contradicting the claim. The text CLI now prints that relation next to the
+citation; `--json` includes it in each evidence item.
+
 ## Research workflows
 
 ```powershell
