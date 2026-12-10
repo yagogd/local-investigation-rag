@@ -500,7 +500,7 @@ def benchmark_scifact(
     product_answers: bool = typer.Option(False, "--product-answers", help="Run sampled claims through LocalResearch.ask and its citation audit."),
     chat_model: str | None = typer.Option(None, "--chat-model", help="Override the configured Ollama chat model for a benchmark run."),
     max_cases: int | None = typer.Option(None, min=1, max=809, help="Limit QA cases; product mode defaults to a stratified sample of 30."),
-    skip_cases: int = typer.Option(0, min=0, max=808, help="Skip a deterministic stratified prefix (for a clean QA holdout)."),
+    skip_cases: int = typer.Option(0, min=0, max=808, help="Skip positions in a deterministic round-robin label order; late slices may be imbalanced after a class is exhausted."),
     rerun_answers: bool = typer.Option(False, "--rerun-answers", help="Ignore cached QA outputs and recompute."),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:

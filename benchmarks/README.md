@@ -232,3 +232,19 @@ both top-3 and top-5. Top-5 increased retrieval evidence recall from 78.9% to
 86.7% at top-3 and 83.9% at top-5. Top-3 remains the default because it gave
 slightly higher citation precision with less context. All these train-split
 experiments are development evidence, not an independent test benchmark.
+
+A separate disjoint 30-case slice from SciFact dev (`--skip-cases 30`) was run
+through the current product route on 2026-12-10, with 10 cases per verdict.
+It reached 70.0% accuracy and 0.680 macro-F1; evidence recall@3 was 85.0%,
+abstention accuracy 100%, answerable citation recall 50.0%, citation precision
+78.6%, and false citations on unanswerable claims 0%. Contradiction recall was
+30.0% (3/10), so polarity judgments remain weak despite the perfect abstention
+rate. This slice is separate from the train claims used for prompt iteration,
+but it is still a small sample from one biomedical benchmark.
+
+`--skip-cases` skips positions in a deterministic round-robin label ordering.
+Once the smallest label group is exhausted, later slices can be imbalanced;
+always inspect the reported `per_class.count` before describing a run as
+balanced. For example, a train slice at offset 540 contained 15 SUPPORT, 15
+NOT_ENOUGH_INFO, and no CONTRADICT cases, so it is excluded from balanced
+comparison claims.
