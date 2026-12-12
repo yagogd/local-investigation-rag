@@ -1,0 +1,37 @@
+{
+  "origen": "simulacion_villa_salobre",
+  "semilla": 318,
+  "incremento_ug_m3": 10,
+  "estimaciones": [
+    {
+      "rezago_dias": 0,
+      "dias_analizados": 360,
+      "rr": 1.0443,
+      "ic95": [
+        0.9761,
+        1.1173
+      ],
+      "cambio_porcentual": 4.43
+    },
+    {
+      "rezago_dias": 2,
+      "dias_analizados": 360,
+      "rr": 1.056,
+      "ic95": [
+        0.9875,
+        1.1294
+      ],
+      "cambio_porcentual": 5.6
+    },
+    {
+      "rezago_dias": 5,
+      "dias_analizados": 360,
+      "rr": 0.9892,
+      "ic95": [
+        0.9244,
+        1.0585
+      ],
+      "cambio_porcentual": -1.08
+    }
+  ]
+}

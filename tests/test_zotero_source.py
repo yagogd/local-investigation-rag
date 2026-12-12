@@ -142,6 +142,31 @@ def test_scan_falls_back_to_abstract():
     assert "Only abstract" in docs[0].content
 
 
+def test_scan_records_the_pdf_that_supplied_full_text(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(b"%PDF-1.4 example")
+    monkeypatch.setattr("research_rag.sources.zotero.read_pdf", lambda path, parser: SimpleNamespace(
+        text="PDF body", pages=["PDF body"], has_text=True,
+    ))
+
+    def handler(request):
+        if request.url.path.endswith("/items/top"):
+            return _json_response(200, [ITEM_WITH_FULLTEXT])
+        if request.url.path.endswith("/children"):
+            return _json_response(200, [{"key": "ATT1", "data": {
+                "itemType": "attachment", "contentType": "application/pdf", "path": str(pdf),
+            }}])
+        return httpx.Response(404)
+
+    with _client(handler) as client:
+        doc, = client.scan("COLL1", project="tfg")
+    assert doc.metadata["attachment_path"] == str(pdf.resolve())
+    assert doc.metadata["coverage"] == "full_text"
+    assert "PDF body" in doc.content
+
+
 @pytest.mark.parametrize("status", [404, 503])
 def test_fulltext_missing_falls_back_but_server_error_aborts(status):
     def handler(request):

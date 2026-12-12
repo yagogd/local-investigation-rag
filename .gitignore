@@ -30,3 +30,6 @@ Thumbs.db
 
 # Local research-rag runtime data (kept out of version control)
 .research-rag/
+# Raw model traces can include absolute paths and local document text.
+benchmarks/*/runs/
+.claude/worktrees/

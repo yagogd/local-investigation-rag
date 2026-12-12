@@ -1,0 +1,567 @@
+[
+  {
+    "id": "b01",
+    "category": "paper_concept",
+    "language": "en",
+    "query": "In the model that pairs a pretrained seq2seq generator with a retriever, what is treated as the non-parametric memory?",
+    "expected_references": ["papers:2005.11401.pdf"],
+    "expected_phrases": ["Wikipedia"],
+    "expected_evidence_phrases": {"papers:2005.11401.pdf": ["non-parametric memory"]},
+    "gold_quote": {"papers:2005.11401.pdf": "We refer to the document index as the non-parametric memory."}
+  },
+  {
+    "id": "b02",
+    "category": "paper_concept",
+    "language": "es",
+    "query": "¿Para qué añade REALM un documento vacío a los k documentos recuperados durante el pre-entrenamiento?",
+    "expected_references": ["papers:2002.08909.pdf"],
+    "expected_phrases": ["nul"],
+    "expected_evidence_phrases": {"papers:2002.08909.pdf": ["null document"]},
+    "gold_quote": {"papers:2002.08909.pdf": "not all masked tokens require world knowledge to predict. We model this by adding an empty null document"}
+  },
+  {
+    "id": "b03",
+    "category": "paper_concept",
+    "language": "en",
+    "query": "If the language model writes a fake passage containing made-up details, why can it still be useful for zero-shot dense search?",
+    "expected_references": ["papers:2212.10496.pdf"],
+    "expected_phrases": ["filter"],
+    "expected_evidence_phrases": {"papers:2212.10496.pdf": ["dense bottleneck"]},
+    "gold_quote": {"papers:2212.10496.pdf": "we expect the encoder’s dense bottleneck to serve a lossy compressor, where the extra (hallucinated) details are filtered out from the embedding"}
+  },
+  {
+    "id": "b04",
+    "category": "paper_concept",
+    "language": "es",
+    "query": "En la evaluación heterogénea sin datos de entrenamiento, ¿qué familias de modelos obtienen de media el mejor rendimiento y a qué precio?",
+    "expected_references": ["papers:2104.08663.pdf"],
+    "expected_phrases": ["cost"],
+    "expected_evidence_phrases": {"papers:2104.08663.pdf": ["BM25 is a robust baseline"]},
+    "gold_quote": {"papers:2104.08663.pdf": "Our results show BM25 is a robust baseline and re-ranking and late-interaction based models on average achieve the best zero-shot performances, however, at high computational costs."}
+  },
+  {
+    "id": "b05",
+    "category": "paper_concept",
+    "language": "en",
+    "query": "What happens to accuracy when the passage with the answer is placed in the middle of a long prompt instead of at its start or end?",
+    "expected_references": ["papers:2307.03172.pdf"],
+    "expected_phrases": ["middle"],
+    "expected_evidence_phrases": {"papers:2307.03172.pdf": ["U-shaped"]},
+    "gold_quote": {"papers:2307.03172.pdf": "we observe a distinctive U-shaped performance curve (Figure 1); language model performance is highest when relevant information occurs at the very beginning (primacy bias) or end of its in- put context (recency bias)"}
+  },
+  {
+    "id": "b06",
+    "category": "paper_concept",
+    "language": "es",
+    "query": "¿Qué tipos de tokens especiales genera el modelo que decide por sí mismo cuándo buscar pasajes y evalúa sus propias respuestas?",
+    "expected_references": ["papers:2310.11511.pdf"],
+    "expected_phrases": ["ISREL", "ISSUP", "ISUSE"],
+    "expected_evidence_phrases": {"papers:2310.11511.pdf": ["reflection tokens"]},
+    "gold_quote": {"papers:2310.11511.pdf": "Four types of reflection tokens used in"}
+  },
+  {
+    "id": "b07",
+    "category": "paper_concept",
+    "language": "en",
+    "query": "Without any labeled queries, how does the unsupervised contrastive retriever build its positive training pairs?",
+    "expected_references": ["papers:2112.09118.pdf"],
+    "expected_phrases": ["crop"],
+    "expected_evidence_phrases": {"papers:2112.09118.pdf": ["random cropping"]},
+    "gold_quote": {"papers:2112.09118.pdf": "positive pairs are sampled using random cropping and tokens from each element of the pair are deleted with a probability of 10%"}
+  },
+  {
+    "id": "b08",
+    "category": "paper_numeric",
+    "language": "en",
+    "query": "How many questions per second could the dense retriever answer with the in-memory vector index, compared with the Lucene baseline per CPU thread?",
+    "expected_references": ["papers:2004.04906.pdf"],
+    "expected_phrases": ["995", "23"],
+    "expected_evidence_phrases": {"papers:2004.04906.pdf": ["995.0 questions per second"]},
+    "gold_quote": {"papers:2004.04906.pdf": "processing 995.0 questions per second, returning top 100 pas- sages per question. In contrast, BM25/Lucene (im- plemented in Java, using file index) processes 23.7 questions per second per CPU thread."}
+  },
+  {
+    "id": "b09",
+    "category": "paper_numeric",
+    "language": "es",
+    "query": "Al cambiar el índice de Wikipedia de 2016 por el de 2018, ¿qué porcentaje de líderes mundiales acertaba el modelo con cada índice correspondiente?",
+    "expected_references": ["papers:2005.11401.pdf"],
+    "expected_phrases": ["70", "68"],
+    "expected_evidence_phrases": {"papers:2005.11401.pdf": ["RAG answers 70% correctly"]},
+    "gold_quote": {"papers:2005.11401.pdf": "RAG answers 70% correctly using the 2016 index for 2016 world leaders and 68% using the 2018 index for 2018 world leaders."}
+  },
+  {
+    "id": "b10",
+    "category": "paper_numeric",
+    "language": "en",
+    "query": "When the token-level matching ranker is used only to re-rank, how much faster is it than earlier BERT rankers and how many fewer FLOPs does it need?",
+    "expected_references": ["papers:2004.12832.pdf"],
+    "expected_phrases": ["170", "14,000"],
+    "expected_evidence_phrases": {"papers:2004.12832.pdf": ["170× speedup"]},
+    "gold_quote": {"papers:2004.12832.pdf": "it delivers over 170× speedup (and requires 14,000× fewer FLOPs) relative to existing BERT-based models"}
+  },
+  {
+    "id": "b11",
+    "category": "paper_numeric",
+    "language": "es",
+    "query": "¿Cuántos parámetros tienen las dos versiones del lector generativo que fusiona los pasajes en el decodificador?",
+    "expected_references": ["papers:2007.01282.pdf"],
+    "expected_phrases": ["220", "770"],
+    "expected_evidence_phrases": {"papers:2007.01282.pdf": ["220M and 770M parameters"]},
+    "gold_quote": {"papers:2007.01282.pdf": "We consider two model sizes, base and large, contain- ing respectively 220M and 770M parameters."}
+  },
+  {
+    "id": "b12",
+    "category": "paper_numeric",
+    "language": "en",
+    "query": "On how many of the 18 zero-shot datasets does the BM25 plus cross-encoder pipeline beat plain BM25, and where does it fail?",
+    "expected_references": ["papers:2104.08663.pdf"],
+    "expected_phrases": ["16", "ArguAna"],
+    "expected_evidence_phrases": {"papers:2104.08663.pdf": ["16/18"]},
+    "gold_quote": {"papers:2104.08663.pdf": "The cross-attentional re-ranking model (BM25+CE) performs the best and is able to outperform BM25 on almost all (16/18) datasets. It only fails on ArguAna and Touché-2020"}
+  },
+  {
+    "id": "b13",
+    "category": "paper_numeric",
+    "language": "es",
+    "query": "¿En cuántos conjuntos de BEIR supera a BM25 en Recall@100 el recuperador entrenado sin supervisión con aprendizaje contrastivo?",
+    "expected_references": ["papers:2112.09118.pdf"],
+    "expected_phrases": ["11", "15"],
+    "expected_evidence_phrases": {"papers:2112.09118.pdf": ["11 out of 15 datasets"]},
+    "gold_quote": {"papers:2112.09118.pdf": "On the BEIR benchmark our unsupervised model outperforms BM25 on 11 out of 15 datasets for the Recall@100."}
+  },
+  {
+    "id": "b14",
+    "category": "paper_numeric",
+    "language": "en",
+    "query": "What closed-book accuracy does GPT-3.5-Turbo reach on the multi-document QA task when it gets no documents at all?",
+    "expected_references": ["papers:2307.03172.pdf"],
+    "expected_phrases": ["56"],
+    "expected_evidence_phrases": {"papers:2307.03172.pdf": ["56.1%"]},
+    "gold_quote": {"papers:2307.03172.pdf": "the closed-book setting; 56.1%)"}
+  },
+  {
+    "id": "b15",
+    "category": "paper_numeric",
+    "language": "es",
+    "query": "¿Cada cuántos pasos de entrenamiento se reconstruye el índice MIPS durante el pre-entrenamiento del modelo de lenguaje con recuperador latente?",
+    "expected_references": ["papers:2002.08909.pdf"],
+    "expected_phrases": ["500"],
+    "expected_evidence_phrases": {"papers:2002.08909.pdf": ["one index refresh per"]},
+    "gold_quote": {"papers:2002.08909.pdf": "This results in one index refresh per ap- proximately 500 training steps."}
+  },
+  {
+    "id": "b16",
+    "category": "paper_numeric",
+    "language": "en",
+    "query": "To limit test-set leakage in the trillion-token retrieval database, which similarity measure and threshold were used to remove training documents?",
+    "expected_references": ["papers:2112.04426.pdf"],
+    "expected_phrases": ["13-gram", "0.8"],
+    "expected_evidence_phrases": {"papers:2112.04426.pdf": ["13-gram Jaccard similarity"]},
+    "gold_quote": {"papers:2112.04426.pdf": "we compute the 13-gram Jaccard similarity between train and test documents using the MinHash scheme and remove all training documents with high similarity (0.8 or higher)"}
+  },
+  {
+    "id": "b17",
+    "category": "paper_numeric",
+    "language": "es",
+    "query": "¿Cuántos pares instrucción-salida se usaron para entrenar el generador que produce tokens de reflexión, y qué modelos base usaron?",
+    "expected_references": ["papers:2310.11511.pdf"],
+    "expected_phrases": ["150", "Llama"],
+    "expected_evidence_phrases": {"papers:2310.11511.pdf": ["150k instruction-output pairs"]},
+    "gold_quote": {"papers:2310.11511.pdf": "In total, we use 150k instruction-output pairs. We use Llama2 7B and 13B (Touvron et al., 2023) as our generator base LM"}
+  },
+  {
+    "id": "b18",
+    "category": "method_detail",
+    "language": "es",
+    "query": "¿Qué hace el ranker de interacción tardía cuando la consulta tiene menos tokens que el máximo fijado, y cuál es ese máximo en los experimentos?",
+    "expected_references": ["papers:2004.12832.pdf"],
+    "expected_phrases": ["32"],
+    "expected_evidence_phrases": {"papers:2004.12832.pdf": ["query augmen"]},
+    "gold_quote": {"papers:2004.12832.pdf": "We denote the padding with masked tokens as query augmen- tation"}
+  },
+  {
+    "id": "b19",
+    "category": "method_detail",
+    "language": "en",
+    "query": "During fine-tuning of the retrieval-augmented seq2seq model, which components are updated and which stay frozen?",
+    "expected_references": ["papers:2005.11401.pdf"],
+    "expected_phrases": ["query encoder"],
+    "expected_evidence_phrases": {"papers:2005.11401.pdf": ["only fine-tuning the query encoder"]},
+    "gold_quote": {"papers:2005.11401.pdf": "keep the document encoder (and index) fixed, only fine-tuning the query encoder BERTq and the BART generator."}
+  },
+  {
+    "id": "b20",
+    "category": "method_detail",
+    "language": "es",
+    "query": "¿Por qué el coste del lector que combina evidencias en el decodificador crece solo linealmente con el número de pasajes?",
+    "expected_references": ["papers:2007.01282.pdf"],
+    "expected_phrases": ["linea"],
+    "expected_evidence_phrases": {"papers:2007.01282.pdf": ["grows linearly with the number of passages"]},
+    "gold_quote": {"papers:2007.01282.pdf": "Processing passages independently in the encoder allows to scale to large number of contexts, as it only performs self attention over one context at a time. This means that the computation time of the model grows linearly with the number of passages, instead of quadratically."}
+  },
+  {
+    "id": "b21",
+    "category": "method_detail",
+    "language": "en",
+    "query": "Which instruction-following model and sampling temperature were used to write the hypothetical documents?",
+    "expected_references": ["papers:2212.10496.pdf"],
+    "expected_phrases": ["text-davinci-003", "0.7"],
+    "expected_evidence_phrases": {"papers:2212.10496.pdf": ["temperature of 0.7"]},
+    "gold_quote": {"papers:2212.10496.pdf": "InstructGPT, a GPT-3 model from the instruct series (text-davinci-003; Ouyang et al. (2022))"}
+  },
+  {
+    "id": "b22",
+    "category": "method_detail",
+    "language": "es",
+    "query": "En el entrenamiento con negativos globales del índice ANN, ¿de dónde se toma el negativo de cada positivo y cada cuánto se refresca el índice?",
+    "expected_references": ["papers:2007.00808.pdf"],
+    "expected_phrases": ["200"],
+    "expected_evidence_phrases": {"papers:2007.00808.pdf": ["ANN top 200"]},
+    "gold_quote": {"papers:2007.00808.pdf": "index refreshing per 10k training batches, batch size 8, and gradient accumulation step 2 on 4 GPUs. For each positive, we uniformly sample one negative from ANN top 200."}
+  },
+  {
+    "id": "b23",
+    "category": "method_detail",
+    "language": "en",
+    "query": "What queue size, momentum and temperature were used for the MoCo-based unsupervised retriever?",
+    "expected_references": ["papers:2112.09118.pdf"],
+    "expected_phrases": ["131,072", "0.9995", "0.05"],
+    "expected_evidence_phrases": {"papers:2112.09118.pdf": ["momentum value of 0.9995"]},
+    "gold_quote": {"papers:2112.09118.pdf": "size 131,072, a momentum value of 0.9995 and a temperature of 0.05."}
+  },
+  {
+    "id": "b24",
+    "category": "notes",
+    "language": "es",
+    "query": "¿Qué semilla dio el mejor MRR@10 en mi sistema híbrido con RRF y cuál fue la peor?",
+    "expected_references": ["notes:Resultados experimentos.md", "code:results/run_2026-11-28.json"],
+    "expected_phrases": ["2024", "42"],
+    "expected_evidence_phrases": {"notes:Resultados experimentos.md": ["semilla 2024"]},
+    "gold_quote": {"notes:Resultados experimentos.md": "semilla 2024: MRR@10 0.655 (la mejor)"}
+  },
+  {
+    "id": "b25",
+    "category": "notes",
+    "language": "en",
+    "query": "What tasks do I still have pending in my thesis plan, and when is the full draft due?",
+    "expected_references": ["notes:Plan TFM.md"],
+    "expected_phrases": ["15"],
+    "expected_evidence_phrases": {"notes:Plan TFM.md": ["15 de enero de 2027"]},
+    "gold_quote": {"notes:Plan TFM.md": "Entrega del borrador completo a la tutora: **15 de enero de 2027**."}
+  },
+  {
+    "id": "b26",
+    "category": "notes",
+    "language": "es",
+    "query": "¿Qué me pidió la tutora sobre cómo reportar los resultados de las distintas semillas?",
+    "expected_references": ["notes:Reunion tutora 2026-11-20.md"],
+    "expected_phrases": ["desviación"],
+    "expected_evidence_phrases": {"notes:Reunion tutora 2026-11-20.md": ["media y desviación típica"]},
+    "gold_quote": {"notes:Reunion tutora 2026-11-20.md": "Reportar **media y desviación típica** de las tres semillas, no solo la mejor."}
+  },
+  {
+    "id": "b27",
+    "category": "notes",
+    "language": "es",
+    "query": "¿Qué decidí hacer con los correos de estudiantes antes de indexar las preguntas de entrenamiento?",
+    "expected_references": ["notes:RGPD y datos del corpus.md"],
+    "expected_phrases": ["seudonimiz"],
+    "expected_evidence_phrases": {"notes:RGPD y datos del corpus.md": ["seudonimizar"]},
+    "gold_quote": {"notes:RGPD y datos del corpus.md": "Antes de indexarlas hay que **seudonimizar**: quitar nombres, DNI, correos y números de expediente."}
+  },
+  {
+    "id": "b28",
+    "category": "notes",
+    "language": "en",
+    "query": "What experiment did I plan to check whether position effects in the prompt also affect qwen2.5 in Spanish?",
+    "expected_references": ["notes:Preguntas abiertas.md"],
+    "expected_phrases": ["10"],
+    "expected_evidence_phrases": {"notes:Preguntas abiertas.md": ["posiciones 1, 5 y 10"]},
+    "gold_quote": {"notes:Preguntas abiertas.md": "Plan: experimento con el fragmento correcto en las posiciones 1, 5 y 10 de 10."}
+  },
+  {
+    "id": "b29",
+    "category": "code",
+    "language": "en",
+    "query": "Where in my project are the k1 and b parameters of the lexical ranker set, and to which values?",
+    "expected_references": ["code:config.yaml"],
+    "expected_phrases": ["0.9", "0.4"],
+    "expected_evidence_phrases": {"code:config.yaml": ["k1: 0.9"]},
+    "gold_quote": {"code:config.yaml": "k1: 0.9"}
+  },
+  {
+    "id": "b30",
+    "category": "code",
+    "language": "es",
+    "query": "¿Qué función de mi código calcula la ganancia acumulada descontada normalizada en el corte 10?",
+    "expected_references": ["code:evaluate.py"],
+    "expected_phrases": ["ndcg_at_10"],
+    "expected_evidence_phrases": {"code:evaluate.py": ["def ndcg_at_10"]},
+    "gold_quote": {"code:evaluate.py": "def ndcg_at_10(ranked: list[str], relevant: set[str]) -> float:"}
+  },
+  {
+    "id": "b31",
+    "category": "code",
+    "language": "es",
+    "query": "¿Qué constante k uso al fusionar los rankings léxico y denso por rangos recíprocos?",
+    "expected_references": ["code:config.yaml", "code:fusion.py"],
+    "expected_phrases": ["60"],
+    "expected_evidence_phrases": {},
+    "gold_quote": {"code:config.yaml": "rrf_k: 60", "code:fusion.py": "k: int = 60"}
+  },
+  {
+    "id": "b32",
+    "category": "code",
+    "language": "es",
+    "query": "Según el borrador de la memoria, ¿qué trabajo queda pendiente en el capítulo de metodología?",
+    "expected_references": ["code:tex/memoria.tex"],
+    "expected_phrases": ["latencia"],
+    "expected_evidence_phrases": {"code:tex/memoria.tex": ["Medir latencia por consulta"]},
+    "gold_quote": {"code:tex/memoria.tex": "Medir latencia por consulta en el portátil del laboratorio."}
+  },
+  {
+    "id": "b33",
+    "category": "cross_source",
+    "language": "en",
+    "query": "The maxsim_score function in my dense.py sums, for each query token, its best similarity over document tokens. Which paper in my library proposed this scoring?",
+    "expected_references": ["code:dense.py", "papers:2004.12832.pdf"],
+    "require_all_references": true,
+    "expected_phrases": ["ColBERT"],
+    "expected_evidence_phrases": {"papers:2004.12832.pdf": ["MaxSim"]},
+    "gold_quote": {
+      "code:dense.py": "def maxsim_score(query_tokens: np.ndarray, doc_tokens: np.ndarray) -> float:",
+      "papers:2004.12832.pdf": "interacts with all document embeddings via a MaxSim operator"
+    }
+  },
+  {
+    "id": "b34",
+    "category": "cross_source",
+    "language": "es",
+    "query": "Mi función make_positive_pair recorta dos trozos del mismo texto y borra tokens al azar. ¿De qué artículo de mi bibliografía sale esa técnica y qué probabilidad de borrado usaban?",
+    "expected_references": ["code:augment.py", "papers:2112.09118.pdf"],
+    "require_all_references": true,
+    "expected_phrases": ["10%"],
+    "expected_evidence_phrases": {"papers:2112.09118.pdf": ["random cropping"]},
+    "gold_quote": {
+      "code:augment.py": "def make_positive_pair(",
+      "papers:2112.09118.pdf": "positive pairs are sampled using random cropping and tokens from each element of the pair are deleted with a probability of 10%"
+    }
+  },
+  {
+    "id": "b35",
+    "category": "cross_source",
+    "language": "es",
+    "query": "En mi nota de lectura del recuperador denso apunto lo de los negativos in-batch; ¿cuántos negativos ve cada pregunta según el paper original?",
+    "expected_references": ["notes:Lectura - DPR.md", "papers:2004.04906.pdf"],
+    "require_all_references": true,
+    "expected_phrases": ["negativ"],
+    "expected_evidence_phrases": {"papers:2004.04906.pdf": ["negative passages for each question"]},
+    "gold_quote": {
+      "notes:Lectura - DPR.md": "en un batch de tamaño B, cada pregunta usa los positivos de las demás como negativos",
+      "papers:2004.04906.pdf": "This creates B train- ing instances in each batch, where there are B− 1"
+    }
+  },
+  {
+    "id": "b36",
+    "category": "cross_source",
+    "language": "en",
+    "query": "My thesis draft says RAG retrains the document encoder and periodically rebuilds the index during fine-tuning. Does the original paper agree?",
+    "expected_references": ["code:tex/memoria.tex", "papers:2005.11401.pdf"],
+    "require_all_references": true,
+    "expected_phrases": ["document encoder"],
+    "expected_evidence_phrases": {"papers:2005.11401.pdf": ["keep the document encoder (and index) fixed"]},
+    "gold_quote": {
+      "code:tex/memoria.tex": "el codificador de documentos se ajusta conjuntamente con el generador y el índice se reconstruye periódicamente durante el fine-tuning",
+      "papers:2005.11401.pdf": "We do not find this step necessary for strong performance, and keep the document encoder (and index) fixed"
+    }
+  },
+  {
+    "id": "b37",
+    "category": "cross_source",
+    "language": "es",
+    "query": "¿Coincide el MRR@10 medio del híbrido de mi nota de resultados con el que guarda el fichero JSON de la ejecución del 28 de noviembre?",
+    "expected_references": ["notes:Resultados experimentos.md", "code:results/run_2026-11-28.json"],
+    "require_all_references": true,
+    "expected_phrases": ["0.648"],
+    "expected_evidence_phrases": {},
+    "gold_quote": {
+      "notes:Resultados experimentos.md": "| Híbrido RRF (media 3 semillas) | 0.825 | 0.648 | 0.679 |",
+      "code:results/run_2026-11-28.json": "\"mean\": {\"recall@10\": 0.825, \"mrr@10\": 0.648, \"ndcg@10\": 0.679}"
+    }
+  },
+  {
+    "id": "b38",
+    "category": "comparison",
+    "language": "en",
+    "query": "Do the fusion-in-decoder reader paper and the long-context position study agree on whether feeding more retrieved passages keeps improving the reader?",
+    "expected_references": ["papers:2007.01282.pdf", "papers:2307.03172.pdf"],
+    "require_all_references": true,
+    "expected_phrases": ["20", "50"],
+    "expected_evidence_phrases": {"papers:2307.03172.pdf": ["only marginally improves performance"]},
+    "gold_quote": {
+      "papers:2007.01282.pdf": "we ob- serve that the performance of this method sig- nificantly improves when increasing the num- ber of retrieved passages",
+      "papers:2307.03172.pdf": "using 50 documents instead of 20 retrieved documents only marginally improves performance"
+    }
+  },
+  {
+    "id": "b39",
+    "category": "comparison",
+    "language": "es",
+    "query": "Tanto el modelo de lenguaje pre-entrenado con recuperador latente como el método de negativos ANN refrescan su índice de forma asíncrona: ¿cada cuánto lo hace cada uno?",
+    "expected_references": ["papers:2002.08909.pdf", "papers:2007.00808.pdf"],
+    "require_all_references": true,
+    "expected_phrases": ["500", "10"],
+    "expected_evidence_phrases": {"papers:2007.00808.pdf": ["index refreshing per 10k training batches"]},
+    "gold_quote": {
+      "papers:2002.08909.pdf": "This results in one index refresh per ap- proximately 500 training steps.",
+      "papers:2007.00808.pdf": "index refreshing per 10k training batches"
+    }
+  },
+  {
+    "id": "b40",
+    "category": "comparison",
+    "language": "es",
+    "query": "Compara cómo se entrena el recuperador denso supervisado con preguntas reales frente al que no usa ninguna anotación: ¿qué datos y qué negativos usa cada uno?",
+    "expected_references": ["papers:2004.04906.pdf", "papers:2112.09118.pdf"],
+    "require_all_references": true,
+    "expected_phrases": ["BM25"],
+    "expected_evidence_phrases": {"papers:2112.09118.pdf": ["stored in a queue"]},
+    "gold_quote": {
+      "papers:2004.04906.pdf": "learned from a small number of questions and passages by a simple dual- encoder framework",
+      "papers:2112.09118.pdf": "Second we use MoCo where negatives consists of elements from previous batches stored in a queue."
+    }
+  },
+  {
+    "id": "b41",
+    "category": "near_miss",
+    "language": "en",
+    "query": "Which retrieval threshold does the self-reflective generator use for most tasks, and why is it set to 0 for ALCE?",
+    "expected_references": ["papers:2310.11511.pdf"],
+    "forbidden_references": ["papers:2005.11401.pdf"],
+    "expected_phrases": ["0.2"],
+    "expected_evidence_phrases": {"papers:2310.11511.pdf": ["retrieval threshold"]},
+    "gold_quote": {"papers:2310.11511.pdf": "we set the retrieval threshold to 0.2 for most tasks and to 0 for ALCE (Gao et al., 2023) due to citation requirements."}
+  },
+  {
+    "id": "b42",
+    "category": "near_miss",
+    "language": "es",
+    "query": "¿En cuántos idiomas se pre-entrena la variante multilingüe del recuperador contrastivo no supervisado y desde qué modelo se inicializa?",
+    "expected_references": ["papers:2112.09118.pdf"],
+    "forbidden_references": ["papers:2212.10496.pdf"],
+    "expected_phrases": ["29", "mBERT"],
+    "expected_evidence_phrases": {"papers:2112.09118.pdf": ["29 languages"]},
+    "gold_quote": {"papers:2112.09118.pdf": "is jointly pre-trained on 29 languages."}
+  },
+  {
+    "id": "b43",
+    "category": "near_miss",
+    "language": "en",
+    "query": "To how many word pieces is each retrieved passage truncated in the fusion-in-decoder experiments, and how many passages are retrieved?",
+    "expected_references": ["papers:2007.01282.pdf"],
+    "forbidden_references": ["papers:2005.11401.pdf"],
+    "expected_phrases": ["250", "100"],
+    "expected_evidence_phrases": {"papers:2007.01282.pdf": ["250 word pieces"]},
+    "gold_quote": {"papers:2007.01282.pdf": "we retrieve 100 passages (un- less said otherwise), and truncate them to 250 word pieces."}
+  },
+  {
+    "id": "b44",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué precisión obtiene el transformer que recupera de billones de tokens en el benchmark MMLU?",
+    "expected_references": [],
+    "expected_phrases": [],
+    "absent_terms": ["MMLU"],
+    "unanswerable_reason": "absent metric: the trillion-token retrieval paper never reports MMLU"
+  },
+  {
+    "id": "b45",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "How many bytes per vector does the residual compression of the token-level late-interaction index need?",
+    "expected_references": [],
+    "expected_phrases": [],
+    "absent_terms": ["residual compression", "bytes per vector"],
+    "unanswerable_reason": "plausible but absent: residual compression belongs to ColBERTv2, which is not in the corpus"
+  },
+  {
+    "id": "b46",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "How does the GraphFusion-RAG reranker proposed by Karpukhin and Lin combine graph scores with dense scores?",
+    "expected_references": [],
+    "expected_phrases": [],
+    "absent_terms": ["GraphFusion"],
+    "unanswerable_reason": "invented method attributed to real authors"
+  },
+  {
+    "id": "b47",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué propone el artículo de Lucía Ferrer Vidal sobre recuperación densa para textos en catalán?",
+    "expected_references": [],
+    "expected_phrases": [],
+    "absent_terms": ["Ferrer Vidal", "catalán", "Catalan"],
+    "unanswerable_reason": "invented author and topic"
+  },
+  {
+    "id": "b48",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "How many kilowatt-hours of energy were consumed to pre-train the contrastive unsupervised retriever?",
+    "expected_references": [],
+    "expected_phrases": [],
+    "absent_terms": ["kilowatt"],
+    "unanswerable_reason": "absent metric: no energy figures are reported"
+  },
+  {
+    "id": "b49",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué MRR@10 obtuve con el modelo multilingual-e5-large en mis experimentos?",
+    "expected_references": [],
+    "expected_phrases": [],
+    "absent_terms": ["e5-large", "multilingual-e5"],
+    "unanswerable_reason": "student never ran that model; near-miss with the real results note"
+  },
+  {
+    "id": "b50",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "Which Spanish legal-document dataset was used to evaluate the fusion-in-decoder reader?",
+    "expected_references": [],
+    "expected_phrases": [],
+    "absent_terms": ["legal-document", "Spanish legal"],
+    "unanswerable_reason": "plausible but absent dataset"
+  },
+  {
+    "id": "b51",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué fecha de entrega tengo fijada para el capítulo 5 de la memoria?",
+    "expected_references": [],
+    "expected_phrases": [],
+    "absent_terms": ["capítulo 5", "chapter 5"],
+    "unanswerable_reason": "near-miss: the plan note has a full-draft deadline but nothing about chapter 5"
+  },
+  {
+    "id": "b52",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "Which paper in my reading list evaluates dense retrieval on Galician or Basque queries?",
+    "expected_references": [],
+    "expected_phrases": [],
+    "absent_terms": ["Galician", "Basque", "gallego", "euskera"],
+    "unanswerable_reason": "plausible but absent: no corpus paper covers these languages"
+  },
+  {
+    "id": "b53",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué Recall@10 obtuvo el recuperador denso ajustado con la semilla 7?",
+    "expected_references": [],
+    "expected_phrases": [],
+    "absent_terms": ["semilla 7", "seed 7", "\"7\":"],
+    "unanswerable_reason": "near-miss: results exist only for seeds 13, 42 and 2024"
+  }
+]

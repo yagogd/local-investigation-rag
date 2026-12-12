@@ -1,0 +1,66 @@
+[
+  {
+    "id": "t01",
+    "label": "cited_supported",
+    "tex_quote": "BM25 resulta ser una línea base robusta que muchos modelos neuronales no consiguen superar fuera de su dominio de entrenamiento \\cite{thakur2021beir}",
+    "cite_key": "thakur2021beir",
+    "reference": "papers:2104.08663.pdf",
+    "paper_quote": "Our results show BM25 is a robust baseline"
+  },
+  {
+    "id": "t02",
+    "label": "cited_supported",
+    "tex_quote": "BM25 entre 9 y 19 puntos absolutos de precisión top-20",
+    "cite_key": "karpukhin2020dpr",
+    "reference": "papers:2004.04906.pdf",
+    "paper_quote": "BM25 system greatly by 9%-19% absolute in terms of top-20 passage retrieval accuracy"
+  },
+  {
+    "id": "t03",
+    "label": "cited_supported",
+    "tex_quote": "compara cada token de la pregunta con todos los tokens del fragmento y suma las similitudes máximas \\cite{khattab2020colbert}",
+    "cite_key": "khattab2020colbert",
+    "reference": "papers:2004.12832.pdf",
+    "paper_quote": "interacts with all document embeddings via a MaxSim operator"
+  },
+  {
+    "id": "t04",
+    "label": "uncited_supported",
+    "tex_quote": "Entrenar así un recuperador denso, sin ninguna pregunta anotada, permite superar a BM25 en la mayoría de conjuntos de BEIR en términos de Recall@100.",
+    "cite_key": null,
+    "reference": "papers:2112.09118.pdf",
+    "paper_quote": "On the BEIR benchmark our unsupervised model outperforms BM25 on 11 out of 15 datasets for the Recall@100."
+  },
+  {
+    "id": "t05",
+    "label": "uncited_supported",
+    "tex_quote": "cada pasaje se codifica de forma independiente y el decodificador atiende a la concatenación de todos ellos, de modo que el coste crece linealmente con el número de pasajes.",
+    "cite_key": null,
+    "reference": "papers:2007.01282.pdf",
+    "paper_quote": "This means that the computation time of the model grows linearly with the number of passages, instead of quadratically."
+  },
+  {
+    "id": "t06",
+    "label": "uncited_supported",
+    "tex_quote": "los modelos de lenguaje aprovechan peor la información cuando el fragmento relevante queda en mitad de un contexto largo que cuando aparece al principio o al final.",
+    "cite_key": null,
+    "reference": "papers:2307.03172.pdf",
+    "paper_quote": "performance is often highest when rele- vant information occurs at the beginning or end of the input context, and significantly degrades when models must access relevant information in the middle of long contexts"
+  },
+  {
+    "id": "t07",
+    "label": "uncited_supported",
+    "tex_quote": "los recuperadores densos generalizan mal a dominios nuevos sin datos de entrenamiento.",
+    "cite_key": null,
+    "reference": "papers:2104.08663.pdf",
+    "paper_quote": "dense retrievers are observed to underperform on datasets with a large domain shift"
+  },
+  {
+    "id": "t08",
+    "label": "contradicted",
+    "tex_quote": "el codificador de documentos se ajusta conjuntamente con el generador y el índice se reconstruye periódicamente durante el fine-tuning \\cite{lewis2020rag}",
+    "cite_key": "lewis2020rag",
+    "reference": "papers:2005.11401.pdf",
+    "paper_quote": "We do not find this step necessary for strong performance, and keep the document encoder (and index) fixed, only fine-tuning the query encoder BERTq and the BART generator."
+  }
+]

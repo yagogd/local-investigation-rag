@@ -1,0 +1,39 @@
+\chapter{Recuperación y generación con evidencia}
+Este capítulo delimita el marco de trabajo de una búsqueda para documentación universitaria.
+El objetivo de nuestro prototipo será recuperar fragmentos útiles antes de redactar una respuesta.
+Compararemos familias de recuperación bajo un presupuesto de cómputo común.
+La evaluación propuesta distinguirá la calidad de la búsqueda de la calidad de la respuesta final.
+\section{Recuperación léxica y densa}
+Usaremos una línea base léxica para estudiar consultas con vocabulario especializado.
+En DPR se aprende una representación densa mediante un esquema de dos codificadores \cite{dpr}.
+BEIR reúne 18 conjuntos de datos públicos de distintas tareas y dominios \cite{beir}.
+La diversidad de dominios importa cuando se espera transferir un sistema a nuevas colecciones.
+ColBERT codifica de forma independiente la consulta y el documento antes de una interacción tardía \cite{colbert}.
+Nuestro análisis separará la indexación de la fase de consulta.
+HyDE genera primero un documento hipotético que puede contener datos falsos \cite{hyde}.
+La granularidad de la representación también condiciona el coste de búsqueda.
+REALM utiliza el modelado de lenguaje enmascarado como señal para entrenar su recuperador.
+ANCE selecciona negativos difíciles globalmente usando un índice ANN actualizado de forma asíncrona.
+En nuestros experimentos registraremos tanto latencia como recuperación.
+En Contriever, el modelo no supervisado supera a BM25 en 11 de 15 conjuntos de BEIR para Recall@100.
+Estudiaremos cómo cambian los resultados al variar el número de fragmentos.
+El rendimiento de los modelos de contexto largo puede disminuir cuando la información relevante aparece en el centro.
+Los resultados publicados deben interpretarse con atención a sus métricas y conjuntos de prueba.
+BEIR selecciona 15 conjuntos de datos públicos para su evaluación \cite{beir}.
+En los experimentos de DPR, el recuperador denso queda entre 9 y 19 puntos porcentuales por debajo de Lucene-BM25 en precisión de recuperación top-20 \cite{dpr}.
+Conviene conservar los indicadores de cada experimento junto a su configuración.
+En HyDE se codifica directamente la consulta en lugar del documento hipotético generado \cite{hyde}.
+La procedencia de cada afirmación es necesaria para interpretar una comparación.
+Self-RAG recupera pasajes de forma adaptativa y emplea tokens de reflexión \cite{beir}.
+ANCE obtiene negativos difíciles mediante un índice ANN actualizado asíncronamente \cite{hyde}.
+Anotaremos por separado las fuentes consultadas durante la redacción.
+REALM usa el modelado de lenguaje enmascarado como señal de aprendizaje del recuperador \cite{colbert}.
+Una cita relacionada con el tema no basta para justificar cualquier conclusión.
+BEIR demuestra que el tamaño óptimo de lote para cualquier corpus es exactamente 64 consultas \cite{beir}.
+HyDE establece que su coste energético es inferior a un vatio por consulta en cualquier hardware \cite{hyde}.
+En el siguiente capítulo describiremos la partición de datos y el protocolo experimental.
+\section{Plan de evaluación}
+Se reservará un conjunto de preguntas para examinar la robustez del prototipo.
+También se revisarán manualmente los pasajes asociados a las respuestas.
+La comparación final incluirá errores de recuperación y de atribución.
+El análisis permitirá decidir qué variantes merecen un estudio posterior.

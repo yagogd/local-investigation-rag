@@ -1,8 +1,9 @@
 """Core domain models shared across the application.
 
 Deliberately small: we model only what the sync pipeline actually needs.
-There is no ``Chunk`` concept in V1 — one source artifact (file / note /
-paper) maps to exactly one :class:`Document`.
+One source artifact (file / note / paper) maps to exactly one
+:class:`Document`; retrieval passages are derived from it by
+:mod:`research_rag.chunking`.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ class SourceType(str, Enum):
     CODE = "code"
     NOTES = "notes"
     ZOTERO = "zotero"
+    PAPERS = "papers"
 
 
 @dataclass

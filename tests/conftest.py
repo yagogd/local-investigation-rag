@@ -17,6 +17,13 @@ def _write(path: Path, content: str | bytes) -> None:
         path.write_text(content, encoding="utf-8")
 
 
+@pytest.fixture(autouse=True)
+def _no_cross_encoder_models(monkeypatch):
+    """Tests never download or load a cross-encoder; inject a fake instead."""
+    monkeypatch.setenv("RESEARCH_RAG_RERANKER", "none")
+    monkeypatch.setenv("RESEARCH_RAG_NLI", "none")
+
+
 @pytest.fixture
 def code_repo(tmp_path: Path) -> Path:
     """A small repo exercising filters: gitignore, exclusions, binary, size."""

@@ -8,6 +8,7 @@ from research_rag.models import Document, SyncPlan, SyncRecord, SyncResult
 from research_rag.sources import SourceError
 from research_rag.sources.code import scan_code
 from research_rag.sources.notes import scan_notes
+from research_rag.sources.papers import scan_papers
 from research_rag.sources.zotero import scan_zotero
 from research_rag.state import State, utc_now_iso
 
@@ -24,6 +25,11 @@ def scan_sources(config: Config) -> list[Document]:
             )
         except (OSError, ValueError) as exc:
             raise SourceError(f"Could not scan '{path}': {exc}") from exc
+    if config.papers_path is not None:
+        try:
+            docs.extend(scan_papers(config.papers_path, project=config.project_name, parser=config.papers_parser))
+        except (OSError, ValueError) as exc:
+            raise SourceError(f"Could not scan '{config.papers_path}': {exc}") from exc
     if config.zotero_enabled:
         if not config.zotero_collection_key:
             raise SourceError("Zotero is enabled but no collection is configured.")
@@ -31,6 +37,8 @@ def scan_sources(config: Config) -> list[Document]:
             scan_zotero(
                 config.zotero_collection_key,
                 project=config.project_name,
+                **({"pdf_parser": config.papers_parser} if config.papers_parser != "auto" else {}),
+                **({"data_dir": config.zotero_data_dir} if config.zotero_data_dir else {}),
             )
         )
     return docs

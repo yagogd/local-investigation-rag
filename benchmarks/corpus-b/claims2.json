@@ -1,0 +1,146 @@
+[
+  {
+    "id": "p2-01",
+    "line": 8,
+    "tex_quote": "En DPR se aprende una representación densa mediante un esquema de dos codificadores \\cite{dpr}.",
+    "label": "cited_supported",
+    "reference": "papers:2004.04906.pdf",
+    "cite_key": "dpr",
+    "paper_quote": "embeddings are learned from a small number of questions and passages by a simple dual- encoder framework."
+  },
+  {
+    "id": "p2-02",
+    "line": 9,
+    "tex_quote": "BEIR reúne 18 conjuntos de datos públicos de distintas tareas y dominios \\cite{beir}.",
+    "label": "cited_supported",
+    "reference": "papers:2104.08663.pdf",
+    "cite_key": "beir",
+    "paper_quote": "a careful selection of 18 publicly available datasets from diverse text retrieval tasks and domains"
+  },
+  {
+    "id": "p2-03",
+    "line": 11,
+    "tex_quote": "ColBERT codifica de forma independiente la consulta y el documento antes de una interacción tardía \\cite{colbert}.",
+    "label": "cited_supported",
+    "reference": "papers:2004.12832.pdf",
+    "cite_key": "colbert",
+    "paper_quote": "indepen- dently encodes the query and the document using BERT and then employs a cheap yet powerful interaction step"
+  },
+  {
+    "id": "p2-04",
+    "line": 13,
+    "tex_quote": "HyDE genera primero un documento hipotético que puede contener datos falsos \\cite{hyde}.",
+    "label": "cited_supported",
+    "reference": "papers:2212.10496.pdf",
+    "cite_key": "hyde",
+    "paper_quote": "The docu- ment captures relevance patterns but is unreal and may contain false details."
+  },
+  {
+    "id": "p2-05",
+    "line": 15,
+    "tex_quote": "REALM utiliza el modelado de lenguaje enmascarado como señal para entrenar su recuperador.",
+    "label": "uncited_supported",
+    "reference": "papers:2002.08909.pdf",
+    "cite_key": null,
+    "paper_quote": "using masked language model- ing as the learning signal"
+  },
+  {
+    "id": "p2-06",
+    "line": 16,
+    "tex_quote": "ANCE selecciona negativos difíciles globalmente usando un índice ANN actualizado de forma asíncrona.",
+    "label": "uncited_supported",
+    "reference": "papers:2007.00808.pdf",
+    "cite_key": null,
+    "paper_quote": "selects hard training negatives globally from the entire corpus, using an asyn- chronously updated ANN index."
+  },
+  {
+    "id": "p2-07",
+    "line": 18,
+    "tex_quote": "En Contriever, el modelo no supervisado supera a BM25 en 11 de 15 conjuntos de BEIR para Recall@100.",
+    "label": "uncited_supported",
+    "reference": "papers:2112.09118.pdf",
+    "cite_key": null,
+    "paper_quote": "our unsupervised model outperforms BM25 on 11 out of 15 datasets for the Recall@100."
+  },
+  {
+    "id": "p2-08",
+    "line": 20,
+    "tex_quote": "El rendimiento de los modelos de contexto largo puede disminuir cuando la información relevante aparece en el centro.",
+    "label": "uncited_supported",
+    "reference": "papers:2307.03172.pdf",
+    "cite_key": null,
+    "paper_quote": "performance is often highest when rele- vant information occurs at the beginning or end of the input context, and significantly degrades when models must access relevant information in the middle of long contexts"
+  },
+  {
+    "id": "p2-09",
+    "line": 22,
+    "tex_quote": "BEIR selecciona 15 conjuntos de datos públicos para su evaluación \\cite{beir}.",
+    "label": "contradicted",
+    "reference": "papers:2104.08663.pdf",
+    "cite_key": "beir",
+    "paper_quote": "a careful selection of 18 publicly available datasets"
+  },
+  {
+    "id": "p2-10",
+    "line": 23,
+    "tex_quote": "En los experimentos de DPR, el recuperador denso queda entre 9 y 19 puntos porcentuales por debajo de Lucene-BM25 en precisión de recuperación top-20 \\cite{dpr}.",
+    "label": "contradicted",
+    "reference": "papers:2004.04906.pdf",
+    "cite_key": "dpr",
+    "paper_quote": "our dense retriever outperforms a strong Lucene- BM25 system greatly by 9%-19% absolute in terms of top-20 passage retrieval accuracy"
+  },
+  {
+    "id": "p2-11",
+    "line": 25,
+    "tex_quote": "En HyDE se codifica directamente la consulta en lugar del documento hipotético generado \\cite{hyde}.",
+    "label": "contradicted",
+    "reference": "papers:2212.10496.pdf",
+    "cite_key": "hyde",
+    "paper_quote": "an un- supervised contrastively learned encoder (e.g. Contriever) encodes the document into an embedding vector."
+  },
+  {
+    "id": "p2-12",
+    "line": 27,
+    "tex_quote": "Self-RAG recupera pasajes de forma adaptativa y emplea tokens de reflexión \\cite{beir}.",
+    "label": "miscited",
+    "reference": "papers:2310.11511.pdf",
+    "cite_key": "beir",
+    "paper_quote": "adaptively retrieves passages on-demand, and generates and reflects on retrieved passages and its own generations using special tokens, called reflection tokens."
+  },
+  {
+    "id": "p2-13",
+    "line": 28,
+    "tex_quote": "ANCE obtiene negativos difíciles mediante un índice ANN actualizado asíncronamente \\cite{hyde}.",
+    "label": "miscited",
+    "reference": "papers:2007.00808.pdf",
+    "cite_key": "hyde",
+    "paper_quote": "selects hard training negatives globally from the entire corpus, using an asyn- chronously updated ANN index."
+  },
+  {
+    "id": "p2-14",
+    "line": 30,
+    "tex_quote": "REALM usa el modelado de lenguaje enmascarado como señal de aprendizaje del recuperador \\cite{colbert}.",
+    "label": "miscited",
+    "reference": "papers:2002.08909.pdf",
+    "cite_key": "colbert",
+    "paper_quote": "using masked language model- ing as the learning signal"
+  },
+  {
+    "id": "p2-15",
+    "line": 32,
+    "tex_quote": "BEIR demuestra que el tamaño óptimo de lote para cualquier corpus es exactamente 64 consultas \\cite{beir}.",
+    "label": "cited_unsupported",
+    "reference": "papers:2104.08663.pdf",
+    "cite_key": "beir",
+    "paper_quote": "We leverage a careful selection of 18 publicly available datasets from diverse text retrieval tasks and domains"
+  },
+  {
+    "id": "p2-16",
+    "line": 33,
+    "tex_quote": "HyDE establece que su coste energético es inferior a un vatio por consulta en cualquier hardware \\cite{hyde}.",
+    "label": "cited_unsupported",
+    "reference": "papers:2212.10496.pdf",
+    "cite_key": "hyde",
+    "paper_quote": "where similar real documents are retrieved based on vector similarity."
+  }
+]

@@ -1,0 +1,46 @@
+# research-rag configuration template for corpus B.
+# Copy to <checkout>/.research-rag/corpus-b/run/.research-rag/config.toml and run
+# the CLI from <checkout>/.research-rag/corpus-b/run (see README.md).
+# Relative paths are resolved against that working directory.
+
+[project]
+name = "corpus-b"
+
+[sources.code]
+# Student repository: Python code, config, results and the LaTeX draft (tex/).
+path = "../../../benchmarks/corpus-b/project/code"
+
+[sources.notes]
+path = "../../../benchmarks/corpus-b/project/notes"
+
+[sources.papers]
+# Folder of PDFs downloaded by benchmarks/corpus-b/fetch.py.
+# References are expected as papers:<path relative to this folder>, e.g. papers:2004.04906.pdf
+path = "../papers"
+
+[sources.zotero]
+enabled = false
+collection_key = ""
+collection_name = ""
+
+[backend]
+type = "ollama"
+url = "http://127.0.0.1:11434"
+workspace = "corpus-b"
+embedding_model = "bge-m3:latest"
+chat_model = "qwen2.5:7b"
+embedding_on_cpu = true
+# Empty: answer in the language of the question (the set mixes EN and ES).
+answer_language = ""
+
+[sync]
+ignore = [
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    "__pycache__",
+]
+max_file_size = 1048576

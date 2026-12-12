@@ -1,33 +1,77 @@
-"""Local index, multilingual retrieval and cited answers."""
+"""Local index, multilingual hybrid retrieval and cited answers.
 
+Everything in this module is corpus agnostic: no rule may mention a specific
+paper, file, method or number from any user's library. Retrieval quality must
+come from general signals (dense + lexical rank fusion, query rewriting,
+diversity), and answer quality from grounded citations plus an audit.
+"""
+
+import ast
 import json
-import os
 import re
-from collections import Counter
+from collections import Counter, defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import cached_property
+from math import ceil
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from textwrap import dedent
+
+import numpy as np
 
 from research_rag.backends.base import BackendError
-from research_rag.backends.ollama import OllamaClient
-from research_rag.config import Config
+from research_rag.backends.client import ResearchClient
+from research_rag.backends.ollama import CHAT_CONTEXT_TOKENS, CHAT_OUTPUT_TOKENS
+from research_rag.changes import (
+    SYNC_LOG_FILENAME,
+    append_sync_log,
+    diff_snapshots,
+    snapshot_hashes,
+)
+from research_rag.chunking import INDEX_COMPANION_MARKER, iter_chunks
+from research_rag.config import LEGACY_INDEX_FILENAME, STORE_FILENAME, Config
+from research_rag.graph import build_edges, expansion_neighbors
 from research_rag.hashing import sha256
 from research_rag.models import Document
+from research_rag.nli import NliScorer, NliScores, NullNliScorer, load_nli_scorer
+from research_rag.rerank import Reranker, load_reranker, warn_once
 from research_rag.retrieval import (
-    _anchor_clause_supported, _excluded_title_terms, _requested_types,
-    _unmatched_anchor, iter_passages,
-    numeric_overlap, query_clauses, title_overlap,
-    search_index_passages,
+    PAPER_SOURCE_TYPES,
+    _anchor_clause_supported,
+    _excluded_title_terms,
+    _normalize,
+    _requested_types,
+    _unmatched_anchor,
+    anchor_signals,
+    context_header,
+    numeric_overlap,
+    query_clauses,
+    rank_lexical_matches,
+    requested_families,
+    source_family,
+    title_overlap,
 )
+from research_rag.store import IndexStore, StoreError, embedding_key
 
 _FORMAT_VERSION = 1
 _MIN_SIMILARITY = 0.46
 _MIN_FACT_SIMILARITY = 0.62
 _MIN_INFERENCE_SIMILARITY = 0.69
 _BATCH_SIZE = 24
-_CONTEXT_PASSAGES = 10
+_CPU_BATCH_SIZE = 4
+_CONTEXT_PASSAGES = 8
+_CHAT_TEMPLATE_MARGIN = 256
+_PYTHON_DEF = re.compile(r"(?m)^[ \t]*(?:async[ \t]+)?def[ \t]+([^\W\d]\w*)[ \t]*\(")
+_PASSAGES_PER_REFERENCE = 2
+_CANDIDATES_PER_CHANNEL = 40
+_RRF_K = 60
+_LEXICAL_FALLBACK_DEPTH = 500
 _VERIFY_CONTEXT_PASSAGES = 3
+_RELATION_LABEL = {"SUPPORTS": "entailment", "CONTRADICTS": "contradiction"}
+_LOCATION_FIELDS = ("section", "page", "line_start", "line_end")
+# Claim verification keeps its plain top-k context (the SciFact benchmark
+# injects it); set True to rerank a wider pool before taking the top-k.
+_RERANK_VERIFY_CONTEXT = False
 _NO_EVIDENCE = {"status": "no_evidence", "answer": None, "evidence": [], "claims": []}
 _PLANNING_LANGUAGE = re.compile(
     r"(?m)^(?:#{1,6}\s*)?(?:objetivos?|pasos|plan de trabajo|trabajo futuro)\b"
@@ -43,29 +87,6 @@ _METRIC_PATTERNS = {
     "mape": re.compile(r"\bmape\b", re.I),
     "mcc": re.compile(r"\bmcc\b", re.I),
 }
-_TEMPORAL_SCALE_QUESTION = re.compile(
-    r"\b(?:escala temporal|escala de tiempo|temporal scale|time scale)\b", re.I
-)
-_LISTING_QUESTION = re.compile(r"\b(?:list|lists|listed|enumerate|enumerates|enumerated)\b", re.I)
-_TEMPORAL_RATE_EVIDENCE = re.compile(
-    r"\b(?:how fast|how often|rate or frequency|rate of (?:change|drift)|frequency of "
-    r"(?:change|drift)|speed of (?:change|drift)|(?:change|drift) rate|temporal scale|time scale|"
-    r"velocidad (?:del|de) cambio|frecuencia (?:del|de) cambio|ritmo (?:del|de) cambio|"
-    r"escala temporal|escala de tiempo)\b",
-    re.I,
-)
-_TEMPORAL_NO_PRIOR_EVIDENCE = re.compile(
-    r"\b(?:no guess about|no need to guess|no longer needs? to guess|does not need any prior knowledge|"
-    r"requires? no (?:prior|a priori) knowledge|not require prior knowledge)\b"
-    r".{0,100}\b(?:how fast|how often|rate or frequency|rate of (?:change|drift))\b",
-    re.I,
-)
-_MULTI_SOURCE_QUESTION = re.compile(
-    r"\b(?:compara|contrasta|relaciona|combina|sintetiza|integra|recupera|busca|retrieve|search|prop[oó]n|propone|"
-    r"compare|contrast|relate|combine|synthesi[sz]e|integrate|propose|pseudoc[oó]digo|"
-    r"c[oó]digo|code|papers?|art[ií]culos?|both sources|ambas fuentes|cada fuente)\b",
-    re.I,
-)
 _PAPER_DISCOVERY_QUESTION = re.compile(
     r"\b(?:qu[eé]|which|what)\s+(?:papers?|art[ií]culos?|estudios?)\b",
     re.I,
@@ -151,41 +172,6 @@ For intervention or efficacy claims, reject quotes that only describe Methods,
 participants, exposures, outcome definitions, or assigned treatments; require the
 reported result or conclusion with its direction.
 """
-_METHOD_ENUMERATION_QUESTION = re.compile(
-    r"\b(?:5|cinco|five)\s+(?:m[eé]todos?|methods?|pruebas?|tests?)\b",
-    re.I,
-)
-_DEFAULT_TEST_QUESTION = re.compile(
-    r"\b(?:default|por defecto|opci[oó]n por defecto|recomienda|recommended|best test)\b",
-    re.I,
-)
-
-
-def _explicit_zotero_reference(question: str):
-    """Return the cited Zotero item only when the question names one unique key."""
-    references = list(_EXPLICIT_ZOTERO_REFERENCE.finditer(question))
-    keys = {
-        (match.group(1) or match.group(2)).upper()
-        for match in references
-    }
-    return references[0] if len(keys) == 1 else None
-_DATA_DRIFT_METHOD_QUESTION = re.compile(
-    r"\bdata drift\b.{0,100}\b(?:m[eé]todos?|tests?|pruebas?|detect(?:ar|ion)?|solutions?|soluciones?)\b"
-    r"|\b(?:m[eé]todos?|tests?|pruebas?|detect(?:ar|ion)?|solutions?|soluciones?)\b.{0,100}\bdata drift\b",
-    re.I,
-)
-_DATA_DRIFT_METHOD_PATTERNS = {
-    "ks": re.compile(r"\b(?:ks|kolmogorov[\s-]+smirnov)\b", re.I),
-    "psi": re.compile(r"\bpsi\b|population stability index", re.I),
-    "chi_square": re.compile(r"chi[\s-]+(?:squared?|cuadrado)|χ[²2]", re.I),
-    "wasserstein": re.compile(r"\bwasserstein\b", re.I),
-    "jensen_shannon": re.compile(r"jensen[\s\u2010-\u2015-]+shannon", re.I),
-    "kl": re.compile(r"\bkl\b|kullback[\s-]+leibler", re.I),
-    "autoencoder": re.compile(r"auto[ -]?encoder", re.I),
-    "ddm": re.compile(r"\bddm\b|drift detection method", re.I),
-    "eddm": re.compile(r"\beddm\b", re.I),
-    "page_hinkley": re.compile(r"page[\s-]+hinkley", re.I),
-}
 _CODE_REQUEST = re.compile(
     r"\b(?:(?:escribe|prop[oó]n|propone|genera|muestra|implementa|incluye|a[ñn]ade|write|propose|generate|show|include|add)"
     r"\b.{0,60}\b(?:c[oó]digo|code|pseudoc[oó]digo|snippet|funci[oó]n python|python function)"
@@ -210,6 +196,8 @@ kind (fact, plan, inference o proposal), statement, passage_id y excerpt_ids. En
 excerpt_ids selecciona los números de los fragmentos que respaldan esa afirmación
 en el pasaje indicado. Cita solo los fragmentos pertinentes. Para un fact, la cita
 ha de demostrar la afirmación y contestar al menos una parte concreta de la pregunta.
+Los pasajes contiguos de la misma referencia dan contexto. Cada id corresponde
+a un solo fragmento indexado. Elige la cita del pasaje que contiene la evidencia.
 Si se preguntan varias cosas, devuelve una afirmación por cada parte respaldada.
 Usa el idioma de la pregunta en statement aunque la cita esté en otro idioma.
 Para una inference o proposal, señala la evidencia que la motiva y no la
@@ -307,26 +295,160 @@ If a proposal includes code, check that it is clearly presented as proposed code
 that the cited source motivates its core algorithmic mechanism, and that no
 unsupported thresholds, library APIs, completed results or implementation claims are added.
 """
+_QUERY_REWRITE_SYSTEM = """
+You write search queries for a research corpus that mixes papers, notes and code
+in English and Spanish. Return up to four short queries for the user's request:
+one faithful rewrite in English, one in Spanish, and, if the request has several
+parts (several sources, methods or sub-questions), one focused query per part.
+Keep names, acronyms, numbers, negations and constraints unchanged. Never answer
+the question and never add facts, names or terms that the user did not imply.
+"""
+_QUERY_REWRITE_HASH = sha256(_QUERY_REWRITE_SYSTEM)
+
+
+def _explicit_zotero_reference(question: str):
+    """Return the cited Zotero item only when the question names one unique key."""
+    references = list(_EXPLICIT_ZOTERO_REFERENCE.finditer(question))
+    keys = {
+        (match.group(1) or match.group(2)).upper()
+        for match in references
+    }
+    return references[0] if len(keys) == 1 else None
+
+
+def _source_kind(reference: str) -> str:
+    return reference.split(":", 1)[0]
+
+
+def _family_leaders(ranked: list[dict], requested: set[str]) -> list[dict]:
+    """Best hit of each requested source family when several families are requested.
+
+    ``zotero`` and ``papers`` form one "paper" family, so asking about papers
+    alone never reserves slots for unrelated sources.
+    """
+    families = requested_families(requested)
+    if len(families) <= 1:
+        return []
+    leaders = []
+    for family in sorted(families):
+        first = next((hit for hit in ranked
+                      if source_family(_source_kind(hit["reference"])) == family), None)
+        if first:
+            leaders.append(first)
+    return leaders
+
+
+def _type_prefixes(source_type: str | tuple[str, ...] | None) -> tuple[str, ...] | None:
+    if not source_type:
+        return None
+    types = (source_type,) if isinstance(source_type, str) else source_type
+    return tuple(f"{name}:" for name in types)
+
+
+@dataclass
+class _AnswerPassage:
+    hit: dict
+    parts: list[str]
+    heading: str | None
+    body_offset: int
+    body_words: list[str]
+
+    @property
+    def word_count(self) -> int:
+        return len(self.body_words) + len((self.heading or "").split())
+
+    def prompt(self, passage_id: int) -> dict:
+        return {
+            "id": passage_id, "title": self.hit["title"], "coverage": self.hit.get("coverage"),
+            "item_type": self.hit.get("item_type"), "reference": self.hit["reference"],
+            "section": self.hit.get("section"),
+            "excerpts": {str(n): text for n, text in enumerate(self.parts, 1)},
+        }
 
 
 class LocalResearch:
-    def __init__(self, config: Config, index_path: Path, client: OllamaClient):
+    def __init__(self, config: Config, index_path: Path, client: ResearchClient,
+                 reranker: Reranker | None = None, *, nli_scorer: NliScorer | None = None):
+        """``index_path`` is the SQLite store (``index.db``) or a legacy JSON index.
+
+        A legacy ``local-index.json`` path maps to an ``index.db`` next to it; the
+        JSON file is imported once (vectors included) when no store exists yet.
+        """
         self.config = config
-        self.index_path = index_path
+        self.index_path = Path(index_path)
+        if self.index_path.suffix.lower() == ".json":
+            self.legacy_path = self.index_path
+            self.store = IndexStore(self.index_path.with_name(STORE_FILENAME))
+        else:
+            self.legacy_path = self.index_path.with_name(LEGACY_INDEX_FILENAME)
+            self.store = IndexStore(self.index_path)
         self.client = client
+        self.reranker = reranker
+        self.nli_scorer = load_nli_scorer(config) if nli_scorer is None else nli_scorer
         self._index = None
+        self._matrix = None
+        self._positions = None
+        self._snapshot_file = None
+
+    # ------------------------------------------------------------------ index
+    def _store_meta(self) -> dict:
+        """Return published snapshot metadata, migrating a legacy JSON index once."""
+        try:
+            meta = self.store.meta()
+            if not meta and self.store.import_legacy_json(self.legacy_path):
+                meta = self.store.meta()
+        except StoreError as exc:
+            raise BackendError(f"Could not read the local index: {exc}") from exc
+        return meta
 
     def _read_index(self) -> dict | None:
+        """Snapshot metadata plus passage rows (without vectors), cached per instance."""
         if self._index is None:
-            try:
-                self._index = json.loads(self.index_path.read_text(encoding="utf-8"))
-            except FileNotFoundError:
+            meta = self._store_meta()
+            if not meta:
                 return None
-            except (OSError, ValueError) as exc:
+            try:
+                rows = self.store.rows()
+            except StoreError as exc:
                 raise BackendError(f"Could not read the local index: {exc}") from exc
-        if not isinstance(self._index, dict) or not isinstance(self._index.get("passages"), list):
-            raise BackendError("The local index is invalid.")
+            self._index = {**meta, "passages": rows}
+            self._matrix = None
+            self._positions = {row["id"]: position for position, row in enumerate(rows)}
         return self._index
+
+    def _vectors(self) -> np.ndarray:
+        """Return the L2-normalized passage matrix, aligned with the cached rows."""
+        if self._matrix is None:
+            index = self._read_index() or {}
+            try:
+                matrix = self.store.matrix(index.get("passages", []), index.get("embedding_key", ""))
+            except StoreError as exc:
+                raise BackendError("Embedding dimensions changed. Rebuild the local index.") from exc
+            norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+            norms[norms == 0] = 1.0
+            self._matrix = matrix / norms
+        return self._matrix
+
+    def _bm25(self, query: str, limit: int, ids: list[int] | None = None) -> list[tuple[dict, float]]:
+        """Passage-level BM25 over the persistent FTS index, as ``(row, score)``."""
+        passages = (self._read_index() or {}).get("passages", [])
+        if not passages:
+            return []
+        try:
+            ranked = self.store.bm25(
+                query, limit, ids=ids, stemming=bool(getattr(self.config, "stemming", True)),
+            )
+        except StoreError as exc:
+            raise BackendError(f"Could not search the local index: {exc}") from exc
+        return [(passages[self._positions[passage_id]], score) for passage_id, score in ranked
+                if passage_id in self._positions]
+
+    def _scope_ids(self, passages: list[dict]) -> list[int] | None:
+        """Passage ids of a subset of the index, or None when it is the whole index."""
+        full = (self._read_index() or {}).get("passages", [])
+        if len(passages) == len(full):
+            return None
+        return [row["id"] for row in passages if "id" in row]
 
     @cached_property
     def fingerprint(self) -> tuple[str, str, str]:
@@ -337,23 +459,93 @@ class LocalResearch:
         return self.config.workspace, model, digest
 
     def status(self) -> dict:
-        index = self._read_index() or {}
-        passages = index.get("passages", [])
-        counts = Counter(reference.split(":", 1)[0] for reference in {row["reference"] for row in passages})
+        meta = self._store_meta()
+        try:
+            counts = self.store.counts()
+        except StoreError as exc:
+            raise BackendError(f"Could not read the local index: {exc}") from exc
         return {
-            "counts": dict(counts),
-            "passages": len(passages),
-            "indexed": bool(index),
-            "indexed_at": index.get("indexed_at"),
+            "counts": counts["references"],
+            "passages": counts["passages"],
+            "indexed": bool(meta),
+            "indexed_at": meta.get("indexed_at"),
+            "store": str(self.store.path),
+            "embeddings": counts["embeddings"],
+        }
+
+    def refresh_index(self) -> None:
+        """Refresh a long-lived reader between operations after an external sync or reset."""
+        try:
+            stat = self.store.path.stat()
+            snapshot = (stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        except FileNotFoundError:
+            snapshot = None
+        if snapshot != self._snapshot_file:
+            self._snapshot_file = snapshot
+            self._index = self._matrix = self._positions = None
+            self.__dict__.pop("fingerprint", None)
+        if not self._read_index():
+            raise BackendError("No local index found. Run 'research-rag sync'.")
+
+    def list_sources(self, source_type: str | None = None) -> list[dict]:
+        """List distinct sources in the published index without calling a model."""
+        prefixes = _type_prefixes(source_type)
+        sources = {}
+        for row in (self._read_index() or {}).get("passages", []):
+            reference = row["reference"]
+            if reference in sources or (prefixes and not reference.startswith(prefixes)):
+                continue
+            sources[reference] = {
+                "reference": reference, "title": row["title"], "source_type": _source_kind(reference),
+                "coverage": row.get("coverage"), "locator": self._locator(reference),
+            }
+        return [sources[reference] for reference in sorted(sources)]
+
+    def _document_rows(self, reference: str) -> list[dict]:
+        rows = [row for row in (self._read_index() or {}).get("passages", [])
+                if row["reference"] == reference]
+        if not rows:
+            raise BackendError(f"No indexed document matches {reference!r}. Use list_sources to find its reference.")
+        return sorted(rows, key=lambda row: row["word_offset"])
+
+    def get_passage(self, reference: str, word_offset: int) -> dict:
+        """Read the exact indexed chunk and its adjacent chunks in document order."""
+        rows = self._document_rows(reference)
+        for i, row in enumerate(rows):
+            if row["word_offset"] == word_offset:
+                return {
+                    "passage": self._passage(row),
+                    "previous": self._passage(rows[i - 1]) if i else None,
+                    "next": self._passage(rows[i + 1]) if i + 1 < len(rows) else None,
+                }
+        raise BackendError(f"No passage at word_offset {word_offset}. Use get_document_outline to find an offset.")
+
+    def get_document_outline(self, reference: str) -> dict:
+        """Report ordered section/page starts derived from the indexed chunks."""
+        rows = self._document_rows(reference)
+        sections = []
+        for row in rows:
+            location = (row.get("section"), row.get("page"))
+            if sections and location == (sections[-1]["section"], sections[-1]["page"]):
+                continue
+            sections.append({
+                "word_offset": row["word_offset"], "locator": self._locator(reference, row),
+                **{key: row.get(key) for key in _LOCATION_FIELDS},
+            })
+        return {
+            "reference": reference, "title": rows[0]["title"], "coverage": rows[0].get("coverage"),
+            "sections": sections,
         }
 
     def sync(self, documents: list[Document]) -> dict:
         """Publish a new snapshot only once every chunk has an embedding."""
         fingerprint = self.fingerprint
-        previous = self._read_index() or {}
-        reusable = {}
-        if previous.get("version") == _FORMAT_VERSION and previous.get("fingerprint") == list(fingerprint):
-            reusable = {row["hash"]: row["vector"] for row in previous["passages"]}
+        model_key = embedding_key(fingerprint)
+        self._store_meta()  # import a legacy JSON index first so its vectors are reused
+        try:
+            reusable = self.store.embedded_hashes(model_key)
+        except StoreError as exc:
+            raise BackendError(f"Could not read the local index: {exc}") from exc
 
         passages = []
         pending = {}
@@ -361,93 +553,145 @@ class LocalResearch:
             f"{doc.source_type.value}:{doc.source_key}": doc.metadata.get("item_type")
             for doc in documents
         }
-        for reference, title, coverage, offset, body in iter_passages(documents):
-            text = f"{title}\n{body}".strip()
-            digest = sha256(text)
+        document_metadata = {
+            f"{doc.source_type.value}:{doc.source_key}": {
+                key: doc.metadata.get(key)
+                for key in ("authors", "year", "doi", "arxiv", "publication", "venue", "attachment_path")
+                if doc.metadata.get(key) not in (None, "", [])
+            }
+            for doc in documents
+        }
+        for chunk in iter_chunks(documents):
+            text = chunk["text"]
+            header = context_header(chunk) if self.config.context_headers else ""
+            embedding_text = f"{header}\n{text}" if header else text
+            digest = sha256(embedding_text)
             passages.append({
-                "reference": reference, "title": title, "coverage": coverage,
-                "item_type": item_types.get(reference),
-                "word_offset": offset, "text": text, "hash": digest,
+                "reference": chunk["reference"], "title": chunk["title"],
+                "coverage": chunk["coverage"], "item_type": item_types.get(chunk["reference"]),
+                "word_offset": chunk["word_offset"], "text": text, "hash": digest,
+                "context_header": header,
+                **document_metadata.get(chunk["reference"], {}),
+                **{key: chunk[key] for key in _LOCATION_FIELDS},
             })
             if digest not in reusable:
-                pending[digest] = text
+                pending[digest] = embedding_text
 
         keys = list(pending)
-        for i in range(0, len(keys), _BATCH_SIZE):
-            batch = keys[i:i + _BATCH_SIZE]
+        # Bound the CPU work per HTTP request. Long PDF chunks in large
+        # batches can occupy the service for most of the request timeout.
+        batch_size = _CPU_BATCH_SIZE if self.config.embedding_on_cpu else _BATCH_SIZE
+        for i in range(0, len(keys), batch_size):
+            batch = keys[i:i + batch_size]
             embeddings = self.client.embed(
                 self.config.embedding_model, [pending[key] for key in batch],
                 cpu=self.config.embedding_on_cpu,
             )
-            reusable.update(zip(batch, embeddings, strict=True))
-        for row in passages:
-            row["vector"] = reusable[row["hash"]]
+            # Finished batches are stored right away (content-addressed and not yet
+            # referenced), so a failed run can resume without re-embedding them.
+            try:
+                self.store.put_embeddings(model_key, list(zip(batch, embeddings, strict=True)))
+            except StoreError as exc:
+                raise BackendError(f"Could not store embeddings: {exc}") from exc
 
-        snapshot = {
-            "version": _FORMAT_VERSION, "fingerprint": list(fingerprint), "passages": passages,
+        meta = {
+            "version": _FORMAT_VERSION, "fingerprint": list(fingerprint), "embedding_key": model_key,
             "indexed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "stemming": bool(getattr(self.config, "stemming", True)),
         }
-        self.index_path.parent.mkdir(parents=True, exist_ok=True)
-        temp_path = None
         try:
-            with NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=self.index_path.parent, delete=False
-            ) as output:
-                temp_path = Path(output.name)
-                json.dump(snapshot, output, ensure_ascii=False, separators=(",", ":"))
-            os.replace(temp_path, self.index_path)
-        except OSError as exc:
+            previous = self.store.reference_hashes()
+            self.store.publish(passages, meta, edges=build_edges(documents))
+        except StoreError as exc:
             raise BackendError(f"Could not publish the local index: {exc}") from exc
-        finally:
-            if temp_path:
-                temp_path.unlink(missing_ok=True)
-        self._index = snapshot
-        return {"documents": len(documents), "passages": len(passages), "embedded": len(pending)}
+        self._index = None
+        self._matrix = None
+        # Record what changed so proactive commands (digest) know what is new.
+        changes = diff_snapshots(previous, snapshot_hashes(passages))
+        try:
+            append_sync_log(self.store.path.parent / SYNC_LOG_FILENAME, changes, timestamp=meta["indexed_at"])
+        except OSError as exc:
+            warn_once(f"Could not write the sync log: {exc}")
+        return {"documents": len(documents), "passages": len(passages), "embedded": len(pending),
+                "changes": changes}
 
-    def search(
-        self, query: str, *, limit: int, source_type: str | tuple[str, ...] | None = None,
-        extra_passages: int = 0, extra_passages_per_reference: int = 1,
-    ) -> list[dict]:
+    def _checked_index(self) -> dict:
         index = self._read_index()
         if not index:
             raise BackendError("No local index found. Run 'research-rag sync'.")
         if index.get("version") != _FORMAT_VERSION or index.get("fingerprint") != list(self.fingerprint):
             raise BackendError("The local index configuration changed. Run 'research-rag sync'.")
+        return index
 
-        passages = index["passages"]
-        if source_type:
-            types = (source_type,) if isinstance(source_type, str) else source_type
-            prefixes = tuple(f"{name}:" for name in types)
-            passages = [row for row in passages if row["reference"].startswith(prefixes)]
-        if not passages:
-            return []
+    def _passage(self, row: dict) -> dict:
+        return {
+            "reference": row["reference"], "title": row["title"], "coverage": row.get("coverage"),
+            "item_type": row.get("item_type"), "word_offset": row["word_offset"],
+            "excerpt": row["text"].partition(INDEX_COMPANION_MARKER)[0], "locator": self._locator(row["reference"], row),
+            **{key: row.get(key) for key in _LOCATION_FIELDS},
+        }
+
+    def _hit(self, row: dict, score: float, method: str) -> dict:
+        return {**self._passage(row), "score": round(float(score), 4), "_retrieval_method": method}
+
+    def _embed_queries(self, queries: list[str]) -> np.ndarray | None:
         try:
-            vector, = self.client.embed(
-                self.config.embedding_model, [query], cpu=self.config.embedding_on_cpu,
+            vectors = self.client.embed(
+                self.config.embedding_model, queries, cpu=self.config.embedding_on_cpu,
             )
         except BackendError:
-            return self._lexical_fallback(passages, query, limit)
-        if any(len(row["vector"]) != len(vector) for row in passages):
+            return None
+        matrix = np.asarray(vectors, dtype=np.float32)
+        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+        norms[norms == 0] = 1.0
+        return matrix / norms
+
+    def _dense_rank(
+        self, query_vectors: np.ndarray, mask: np.ndarray | None, depth: int,
+    ) -> list[list[tuple[int, float]]]:
+        """Return, per query, the top passage indices above the similarity floor."""
+        matrix = self._vectors()
+        if matrix.size == 0:
+            return [[] for _ in range(len(query_vectors))]
+        if matrix.shape[1] != query_vectors.shape[1]:
             raise BackendError("Embedding dimensions changed. Rebuild the local index.")
-        ranked = sorted(
-            ((_similarity(vector, row["vector"]), row) for row in passages),
-            key=lambda item: (-item[0], item[1]["reference"], item[1]["word_offset"]),
-        )
-        matches = {}
-        extras = []
+        scores = query_vectors @ matrix.T
+        if mask is not None:
+            scores = np.where(mask[None, :], scores, -1.0)
+        rankings = []
+        for row in scores:
+            top = np.argsort(-row, kind="stable")[:depth]
+            rankings.append([(int(i), float(row[i])) for i in top if row[i] >= _MIN_SIMILARITY])
+        return rankings
+
+    # -------------------------------------------------------------- retrieval
+    def search(
+        self, query: str, *, limit: int, source_type: str | tuple[str, ...] | None = None,
+        extra_passages: int = 0, extra_passages_per_reference: int = 1,
+    ) -> list[dict]:
+        """Dense search with one passage per reference plus optional extra passages."""
+        index = self._checked_index()
+        passages = index["passages"]
+        prefixes = _type_prefixes(source_type)
+        mask = None
+        if prefixes:
+            mask = np.fromiter((row["reference"].startswith(prefixes) for row in passages), bool, len(passages))
+            if not mask.any():
+                return []
+        if not passages:
+            return []
+        vectors = self._embed_queries([query])
+        allowed = [row for row, keep in zip(passages, mask if mask is not None else [True] * len(passages)) if keep]
+        if vectors is None:
+            return self._lexical_fallback(allowed, query, limit)
+        ranking, = self._dense_rank(vectors, mask, len(passages))
+        matches: dict[str, dict] = {}
+        extras: list[dict] = []
         extra_counts = Counter()
-        for similarity, row in ranked:
-            if similarity < _MIN_SIMILARITY:
-                break
+        for position, similarity in ranking:
+            row = passages[position]
             reference = row["reference"]
-            hit = {
-                "reference": reference, "title": row["title"], "coverage": row["coverage"],
-                "item_type": row.get("item_type"),
-                "word_offset": row["word_offset"], "excerpt": row["text"],
-                "score": round(similarity, 4),
-                "_retrieval_method": "vector",
-                "locator": self._locator(reference),
-            }
+            hit = self._hit(row, similarity, "vector")
             if reference not in matches and len(matches) < limit:
                 matches[reference] = hit
             elif (
@@ -459,361 +703,606 @@ class LocalResearch:
                     matches[reference]["word_offset"],
                     *(item["word_offset"] for item in extras if item["reference"] == reference),
                 ]
-                if all(abs(offset - hit["word_offset"]) > 145 for offset in selected_offsets):
+                if all(offset != hit["word_offset"] for offset in selected_offsets):
                     extras.append(hit)
                     extra_counts[reference] += 1
             if len(matches) >= limit and len(extras) >= extra_passages:
                 break
         results = [*matches.values(), *extras]
         if not results:
-            return self._lexical_fallback(passages, query, limit)
+            return self._lexical_fallback(allowed, query, limit)
         return results
 
     def _lexical_fallback(self, passages: list[dict], query: str, limit: int) -> list[dict]:
         """Use BM25 when embeddings fail or the vector search has no supported hit."""
-        matches = search_index_passages(passages, query, limit=limit)
-        results = []
+        scored = self._bm25(query, max(limit * 50, _LEXICAL_FALLBACK_DEPTH), self._scope_ids(passages))
+        matches = rank_lexical_matches(passages, query, scored, limit=limit)
+        item_types = {row["reference"]: row.get("item_type") for row in passages if row.get("item_type")}
+        rows = {(row["reference"], row["word_offset"]): row for row in passages}
         for hit in matches:
-            hit["item_type"] = next((
-                row.get("item_type") for row in passages
-                if row["reference"] == hit["reference"] and row.get("item_type")
-            ), None)
+            row = rows.get((hit["reference"], hit["word_offset"]), {})
+            hit["item_type"] = item_types.get(hit["reference"])
             hit["_retrieval_method"] = "bm25"
-            hit["locator"] = self._locator(hit["reference"])
-            results.append(hit)
-        return results
+            hit.update({key: row.get(key) for key in _LOCATION_FIELDS})
+            hit["locator"] = self._locator(hit["reference"], row)
+        return matches
 
-    def search_expanded(
-        self, query: str, *, limit: int, source_type: str | tuple[str, ...] | None = None,
-        debug: bool = False,
-    ) -> list[dict] | dict:
-        """Fuse vector and BM25 retrieval with reciprocal-rank fusion.
+    def _rewrite_cache_key(self, query: str, model: str) -> str:
+        """Key cached rewrites by normalized query, rewrite model and prompt hash."""
+        normalized = " ".join(_normalize(query).split())
+        return sha256("\x00".join((normalized, model, _QUERY_REWRITE_HASH)))
 
-        A small query rewrite is requested for bilingual recall, while both
-        retrieval channels always receive the original wording. Debug mode
-        exposes channel scores and the reason each candidate missed the cut.
-        """
-        index = self._read_index() or {}
-        passages = index.get("passages", [])
-        inferred_types = _requested_types(query)
-        if source_type is None and len(inferred_types) == 1:
-            source_type = next(iter(inferred_types))
-        if source_type:
-            allowed = (source_type,) if isinstance(source_type, str) else source_type
-            prefixes = tuple(f"{kind}:" for kind in allowed)
-            passages = [row for row in passages if row["reference"].startswith(prefixes)]
-        queries = [query]
+    def _cached_rewrites(self, key: str) -> list[str] | None:
+        if not getattr(self.config, "query_cache", True):
+            return None
         try:
-            if self.client is None:
-                raise BackendError("No query expansion client available.")
-            expansion = self.client.chat(
-                self.config.chat_model,
-                "Rewrite this search query for retrieval in the other language when useful. "
-                "Keep names, acronyms, numbers, negation, and constraints unchanged. "
-                "Return at most two short query variants; do not answer or add facts.",
-                query,
-                _QUERY_SCHEMA,
+            return self.store.query_cache_get(key)
+        except StoreError:
+            return None
+
+    def _cache_rewrites(self, key: str, rewrites: list[str]) -> None:
+        if not getattr(self.config, "query_cache", True):
+            return
+        try:
+            self.store.query_cache_put(
+                key, rewrites, max_entries=int(getattr(self.config, "query_cache_size", 512)),
             )
-            rewrites = expansion.get("queries", [])
-            if isinstance(rewrites, list):
-                queries.extend(item.strip() for item in rewrites[:2]
-                               if isinstance(item, str) and item.strip())
-        except BackendError:
+        except StoreError:
             pass
-        expanded_queries = list(queries)
-        clause_queries = []
-        for variant in queries:
-            clause_queries.extend(query_clauses(variant))
-        expanded_queries.extend(clause_queries)
-        queries = list(dict.fromkeys(expanded_queries))[:8]
-        candidates: dict[tuple[str, int], dict] = {}
-        channel_ranks: dict[tuple[str, int], dict] = {}
-        channel_scores: dict[tuple[str, int], dict] = {}
-        for variant in queries:
+
+    def _query_variants(self, query: str, *, rewrite: bool = True) -> tuple[list[str], set[str]]:
+        """Original query, LLM rewrites (bilingual / decomposed) and clause splits."""
+        queries = [query]
+        if rewrite and self.client is not None:
+            model = self.config.generation_model or self.config.chat_model
+            key = self._rewrite_cache_key(query, model)
+            rewrites = self._cached_rewrites(key)
+            if rewrites is None:
+                try:
+                    expansion = self.client.chat(model, _QUERY_REWRITE_SYSTEM, query, _QUERY_SCHEMA)
+                except BackendError:
+                    expansion = None
+                if isinstance(expansion, dict):
+                    raw = expansion.get("queries", [])
+                    rewrites = [item.strip() for item in raw[:4]
+                                if isinstance(item, str) and item.strip()] if isinstance(raw, list) else []
+                    self._cache_rewrites(key, rewrites)
+                else:
+                    rewrites = []
+            queries.extend(rewrites)
+        clause_queries = [clause for variant in queries for clause in query_clauses(variant)]
+        combined = list(dict.fromkeys([*queries, *clause_queries]))[:8]
+        return combined, set(clause_queries) - set(queries)
+
+    def _hybrid_candidates(
+        self, query: str, passages: list[dict], *, queries: list[str],
+        clause_queries: set[str] = frozenset(),
+    ) -> tuple[list[dict], dict]:
+        """Rank passages by weighted reciprocal-rank fusion of dense and BM25 channels.
+
+        Returns passage-level hits sorted by fused score and a per-key trace.
+        """
+        full = (self._read_index() or {}).get("passages", [])
+        scope_ids = self._scope_ids(passages)
+        mask = None
+        if scope_ids is not None:
+            mask = np.zeros(len(full), dtype=bool)
+            mask[[self._positions[i] for i in scope_ids if i in self._positions]] = True
+        details: dict[tuple, dict] = {}
+        hits: dict[tuple, dict] = {}
+
+        def record(key, row, channel, variant, rank, score):
+            weight = 0.6 if variant in clause_queries else 1.0
+            entry = details.setdefault(key, {"rrf": 0.0, "channel_ranks": {}, "channel_scores": {},
+                                             "channel_details": []})
+            entry["rrf"] += weight / (_RRF_K + rank)
+            entry["channel_ranks"].setdefault(channel, rank)
+            previous = entry["channel_scores"].get(channel)
+            entry["channel_scores"][channel] = score if previous is None else max(previous, score)
+            entry["channel_details"].append({"channel": channel, "query": variant, "rank": rank,
+                                             "score": score})
+            hits.setdefault(key, self._hit(row, score, channel))
+
+        vectors = None
+        if full and self.client is not None:
             try:
-                vector_hits = self.search(variant, limit=max(limit * 4, 12), source_type=source_type)
+                self._checked_index()
+                vectors = self._embed_queries(queries)
             except BackendError:
-                vector_hits = []
-            for rank, hit in enumerate(vector_hits, 1):
-                key = (hit["reference"], hit.get("word_offset", -1))
-                candidates.setdefault(key, hit)
-                channel = hit.get("_retrieval_method", "vector")
-                channel_ranks.setdefault(key, {}).setdefault(channel, rank)
-                channel_scores.setdefault(key, {})[channel] = hit.get("score")
-                candidates[key].setdefault("_channel_details", []).append({
-                    "channel": channel, "query": variant, "rank": rank,
-                    "score": hit.get("score"),
-                })
-            lexical = search_index_passages(passages, variant, limit=max(limit * 4, 12))
-            for rank, hit in enumerate(lexical, 1):
-                key = (hit["reference"], hit["word_offset"])
-                hit["locator"] = self._locator(hit["reference"])
-                candidates.setdefault(key, hit)
-                channel_ranks.setdefault(key, {}).setdefault("bm25", rank)
-                channel_scores.setdefault(key, {})["bm25"] = hit.get("bm25_score", hit.get("score"))
-                candidates[key].setdefault("_channel_details", []).append({
-                    "channel": "bm25", "query": variant, "rank": rank,
-                    "score": hit.get("bm25_score", hit.get("score")),
-                })
-        anchor = _unmatched_anchor(query, (value for row in passages for value in (
+                vectors = None
+        if vectors is not None:
+            for variant, ranking in zip(queries, self._dense_rank(vectors, mask, _CANDIDATES_PER_CHANNEL)):
+                for rank, (position, similarity) in enumerate(ranking, 1):
+                    row = full[position]
+                    record((row["reference"], row["word_offset"]), row, "vector", variant, rank,
+                           round(similarity, 4))
+        for variant in queries:
+            lexical = self._bm25(variant, _CANDIDATES_PER_CHANNEL, scope_ids)
+            for rank, (row, score) in enumerate(lexical, 1):
+                record((row["reference"], row["word_offset"]), row, "bm25", variant, rank, round(score, 6))
+
+        max_scores = {
+            channel: max((entry["channel_scores"].get(channel) or 0.0 for entry in details.values()),
+                         default=0.0)
+            for channel in ("vector", "bm25")
+        }
+        ranked = []
+        for key, entry in details.items():
+            hit = hits[key]
+            score_signal = sum(
+                0.0025 * min((score or 0.0) / max_scores[channel], 1.0)
+                for channel, score in entry["channel_scores"].items() if max_scores.get(channel)
+            )
+            title_signal = 0.12 * title_overlap(query, hit.get("title", ""))
+            numeric_signal = 0.1 * numeric_overlap(query, hit.get("title", "") + " " + hit["excerpt"])
+            coverage_signal = 0.00002 if hit.get("coverage") == "full_text" else 0.0
+            fused = entry["rrf"] + score_signal + title_signal + numeric_signal + coverage_signal
+            hit["score"] = round(fused, 6)
+            entry["fused"] = fused
+            ranked.append(hit)
+        ranked.sort(key=lambda hit: (-hit["score"], hit["reference"], hit["word_offset"]))
+        if getattr(self.config, "graph_expansion", False) and ranked:
+            self._expand_graph(ranked, passages)
+        ranked.sort(key=lambda hit: (-hit["score"], hit["reference"], hit["word_offset"]))
+        return ranked, details
+
+    def _expand_graph(self, ranked: list[dict], passages: list[dict]) -> None:
+        """Append 1-hop graph neighbors of the top hits with a small fused weight."""
+        ranked.sort(key=lambda hit: (-hit["score"], hit["reference"], hit["word_offset"]))
+        existing = {hit["reference"] for hit in ranked[:3]}
+        by_reference: dict[str, dict] = {}
+        for row in passages:
+            by_reference.setdefault(row["reference"], row)
+        top = ranked[0]["score"]
+        try:
+            neighbors = expansion_neighbors(
+                self.store, [hit["reference"] for hit in ranked[:3]], exclude=existing,
+            )
+        except StoreError:
+            return
+        for _source, reference, kind in neighbors:
+            row = by_reference.get(reference)
+            if row is None:
+                continue
+            hit = self._hit(row, top * 0.25, "graph")
+            hit["graph_kind"] = kind
+            ranked.append(hit)
+
+    def _rerank(self, query: str, ranked: list[dict]) -> list[dict]:
+        """Reorder the top ``rerank_candidates`` fused hits by cross-encoder score.
+
+        Reranked hits get ``rerank_score`` (sigmoid, 0-1); the fused score breaks
+        ties and hits beyond the reranked block keep their fused order. Any
+        reranker failure keeps the fused order.
+        """
+        depth = int(getattr(self.config, "rerank_candidates", 0) or 0)
+        if not ranked or depth <= 0:
+            return ranked
+        if self.reranker is None:
+            self.reranker = load_reranker(self.config)
+        if not self.reranker.enabled:
+            return ranked
+        head, tail = ranked[:depth], ranked[depth:]
+        try:
+            scores = [float(value) for value in self.reranker.score(query, [hit["excerpt"] for hit in head])]
+        except Exception as exc:  # noqa: BLE001 - reranking must never break retrieval
+            warn_once(f"reranking failed, using fused retrieval order ({type(exc).__name__}: {exc})")
+            return ranked
+        if len(scores) != len(head):
+            return ranked
+        order = sorted(range(len(head)), key=lambda i: (-scores[i], -head[i]["score"], i))
+        for i, value in enumerate(scores):
+            head[i]["rerank_score"] = round(value, 4)
+        return [*(head[i] for i in order), *tail]
+
+    def _rerank_abstains(self, ranked: list[dict]) -> bool:
+        """True when the best reranked hit is below ``rerank_min_score``."""
+        best = ranked[0].get("rerank_score") if ranked else None
+        return best is not None and best < float(getattr(self.config, "rerank_min_score", 0.0) or 0.0)
+
+    def _abstain_model(self, abstention=None):
+        import json
+        from importlib.resources import files
+        level = abstention if abstention is not None else getattr(self.config, "abstention", None)
+        if level not in (None, "off", "custom", "lenient", "balanced", "strict"):
+            raise ValueError(f"Unknown abstention level: {level}")
+        if level in (None, "custom"):
+            return getattr(self.config, "abstain_model", {}) or {}
+        if level == "off":
+            return {}
+        if not int(getattr(self.config, "rerank_candidates", 0) or 0):
+            warn_once("abstention presets require a reranker; falling back to off")
+            return {}
+        if self.reranker is None:
+            self.reranker = load_reranker(self.config)
+        if not self.reranker.enabled:
+            warn_once("abstention presets require a reranker; falling back to off")
+            return {}
+        data = json.loads(files("research_rag").joinpath("abstention_presets.json").read_text(encoding="utf-8"))
+        return {**data["model"], "threshold": data["presets"][level]["threshold"]}
+
+    def confidence(self, signals: dict, model=None) -> float | None:
+        """Probability of answerability from an optional calibrated logistic model."""
+        import math
+        model = self._abstain_model() if model is None else model
+        if not model:
+            return None
+        weights = model.get("weights", {})
+        scale = model.get("scale", {})
+        value = float(model.get("bias", 0.0))
+        for name, weight in weights.items():
+            signal = float(signals.get(name) or 0.0)
+            if name in scale:
+                signal = (signal - float(scale[name]["mean"])) / float(scale[name]["std"])
+            value += float(weight) * signal
+        return 1.0 / (1.0 + math.exp(-max(-700.0, min(700.0, value))))
+
+    def _confidence_signals(self, ranked, details, anchor_ratio):
+        scores = {channel: sorted((entry["channel_scores"][channel] for entry in details.values()
+                                   if channel in entry["channel_scores"]), reverse=True)
+                  for channel in ("vector", "bm25")}
+        top = details.get((ranked[0]["reference"], ranked[0]["word_offset"]), {}) if ranked else {}
+        bm25 = scores["bm25"]
+        return {"max_rerank_score": max((h["rerank_score"] for h in ranked if "rerank_score" in h), default=None),
+                "max_dense_similarity": max(scores["vector"], default=None),
+                "bm25_top_score": bm25[0] if bm25 else None,
+                "bm25_margin": bm25[0] - bm25[1] if len(bm25) > 1 else (bm25[0] if bm25 else None),
+                "channels_agreeing_top1": sum(any(d["channel"] == c and d["rank"] == 1 for d in top.get("channel_details", [])) for c in ("vector", "bm25")),
+                "anchor_match_ratio": anchor_ratio}
+
+    def _scoped_passages(self, query: str, source_type) -> tuple[list[dict], set[str]]:
+        passages = (self._read_index() or {}).get("passages", [])
+        inferred = _requested_types(query)
+        families = requested_families(inferred)
+        if source_type is None and len(families) == 1:
+            source_type = next(iter(families.values()))
+        prefixes = _type_prefixes(source_type)
+        if prefixes:
+            passages = [row for row in passages if row["reference"].startswith(prefixes)]
+        excluded = _excluded_title_terms(query)
+        if excluded:
+            passages = [row for row in passages if not any(
+                term in row.get("title", "").casefold().split() for term in excluded
+            )]
+        return passages, inferred
+
+    def _anchor_rejection(self, query: str, passages: list[dict]) -> str | None:
+        return _unmatched_anchor(query, (value for row in passages for value in (
             row.get("reference", ""), row.get("title", ""), row.get("text", "")
         )))
-        if anchor:
-            if debug:
-                return {"results": [], "trace": [], "queries": queries,
-                        "rejected_anchor": anchor}
-            return []
-        text_by_reference = {}
+
+    def _filter_anchor_clauses(self, query: str, passages: list[dict], ranked: list[dict]) -> list[dict]:
+        text_by_reference: dict[str, list[str]] = {}
         for row in passages:
             text_by_reference.setdefault(row["reference"], []).append(
                 row.get("title", "") + " " + row.get("text", "")
             )
-        candidates = {
-            key: hit for key, hit in candidates.items()
-            if _anchor_clause_supported(query, text_by_reference.get(key[0], ()))
-        }
-        requested = _requested_types(query)
-        excluded_titles = _excluded_title_terms(query)
-        normalized_query = query.casefold()
-        if re.search(r"\b(?:code|codigo|código|script|archivo|file)\b", normalized_query):
-            requested.add("code")
-        if re.search(r"\b(?:note|notes|nota|notas|obsidian)\b", normalized_query):
-            requested.add("notes")
-        if re.search(r"\b(?:paper|papers|article|articles|articulo|articulos|survey|paper|estudio)\b", normalized_query):
-            requested.add("zotero")
-        ranked = []
-        max_scores = {
-            channel: max((values.get(channel) or 0.0 for values in channel_scores.values()),
-                         default=0.0)
-            for channel in ("vector", "bm25")
-        }
-        for key, hit in candidates.items():
-            # Weighted RRF combines ranks from comparable and non-comparable
-            # score scales, retaining evidence from every query variant.
-            rrf = sum(
-                (0.6 if detail["query"] in clause_queries else 1.0)
-                / (60 + detail["rank"])
-                for detail in hit.get("_channel_details", [])
-            )
-            # Use channel-normalized scores only as a tie-breaker. This helps
-            # a strongly matching lexical passage beat a semantic near-match
-            # when both appear at the same rank in different channels.
-            score_signal = sum(
-                0.0025 * min((score or 0.0) / max_scores[channel], 1.0)
-                for channel, score in channel_scores[key].items() if max_scores[channel] > 0
-            )
-            overlap = title_overlap(query, hit.get("title", ""))
-            title_signal = 0.12 * overlap
-            numeric_signal = 0.1 * numeric_overlap(
-                query, hit.get("title", "") + " " + hit.get("excerpt", "")
-            )
-            kind = hit["reference"].split(":", 1)[0]
-            type_signal = 0.00015 if kind in requested else 0.0
-            coverage_signal = 0.00002 if hit.get("coverage") == "full_text" else 0.0
-            ranked.append((-(rrf + score_signal + title_signal + numeric_signal + type_signal + coverage_signal), key, hit, rrf))
-        if excluded_titles:
-            ranked = [row for row in ranked if not any(
-                term in row[2].get("title", "").casefold().split()
-                for term in excluded_titles
-            )]
-        ranked.sort(key=lambda row: (row[0], row[1][0], row[1][1]))
-        top_by_reference = {}
-        trace = []
-        def select_entry(entry):
-            _, key, hit, _ = entry
-            if key[0] in top_by_reference or len(top_by_reference) >= limit:
-                return False
-            top_by_reference[key[0]] = hit
-            return True
+        return [hit for hit in ranked
+                if _anchor_clause_supported(query, text_by_reference.get(hit["reference"], ()))]
 
-        # If a question explicitly names more than one corpus section, reserve
-        # one result for each requested type before filling by overall rank.
-        if len(requested) > 1:
-            for kind in sorted(requested):
-                typed_entries = [entry for entry in ranked
-                                 if entry[2]["reference"].split(":", 1)[0] == kind]
-                clause_entries = [entry for entry in typed_entries if any(
-                    _requested_types(detail["query"]) == {kind}
-                    for detail in entry[2].get("_channel_details", [])
-                )]
+    def search_expanded(
+        self, query: str, *, limit: int, source_type: str | tuple[str, ...] | None = None,
+        debug: bool = False, abstention: str | None = None,
+    ) -> list[dict] | dict:
+        """Hybrid retrieval with one result per reference (used by `search` and evaluation)."""
+        passages, requested = self._scoped_passages(query, source_type)
+        queries, clauses = self._query_variants(query)
+        model = self._abstain_model(abstention)
+        anchor_ratio, specific = anchor_signals(query, (value for row in passages for value in (
+            row.get("reference", ""), row.get("title", ""), row.get("text", "")
+        )), queries)
+        anchor = specific if model else self._anchor_rejection(query, passages)
+        if anchor or not passages:
+            if debug:
+                return {"results": [], "trace": [], "queries": queries, "rejected_anchor": anchor,
+                        "signals": {"anchor_match_ratio": anchor_ratio}, "confidence": 0.0}
+            return []
+        ranked, details = self._hybrid_candidates(
+            query, passages, queries=queries, clause_queries=clauses,
+        )
+        if not model:
+            ranked = self._filter_anchor_clauses(query, passages, ranked)
+        ranked = self._rerank(query, ranked)
+        signals = self._confidence_signals(ranked, details, anchor_ratio)
+        if model and (abstention or getattr(self.config, "abstention", None)) in ("lenient", "balanced", "strict") and ranked and signals["max_rerank_score"] is None:
+            warn_once("abstention presets require a reranker; falling back to off")
+            return self.search_expanded(query, limit=limit, source_type=source_type, debug=debug, abstention="off")
+        confidence = self.confidence(signals, model)
+        abstained = (confidence < float(model.get("threshold", 0.5)) if confidence is not None
+                     else self._rerank_abstains(ranked))
+        for hit in ranked:
+            hit["signals"] = signals
+            hit["confidence"] = confidence
+        traced, ranked = ranked, ([] if abstained else ranked)
+        selected: dict[str, dict] = {}
 
-                def clause_score(entry):
-                    details = [detail for detail in entry[2].get("_channel_details", [])
-                               if _requested_types(detail["query"]) == {kind}]
-                    return (
-                        max((1 / (60 + detail["rank"]) for detail in details), default=0.0),
-                        title_overlap(query, entry[2].get("title", "")),
-                    )
+        def take(hit) -> None:
+            if hit["reference"] not in selected and len(selected) < limit:
+                selected[hit["reference"]] = hit
 
-                if clause_entries:
-                    select_entry(max(clause_entries, key=clause_score))
-                elif typed_entries:
-                    select_entry(typed_entries[0])
-        for entry in ranked:
-            select_entry(entry)
-        selected_ids = {reference: id(hit) for reference, hit in top_by_reference.items()}
-        for position, (_, key, hit, rrf) in enumerate(ranked, 1):
-            chosen = selected_ids.get(key[0]) == id(hit)
-            reason = "selected" if chosen else (
-                "same_reference_lower_rank" if key[0] in top_by_reference else "below_limit"
-            )
-            details = {
-                **hit, "rrf_score": round(rrf, 6), "channel_ranks": channel_ranks[key],
-                "title_overlap": round(title_overlap(query, hit.get("title", "")), 4),
-                "numeric_overlap": round(numeric_overlap(
-                    query, hit.get("title", "") + " " + hit.get("excerpt", "")
-                ), 4),
-                "channel_scores": channel_scores[key],
-                "channel_details": hit.get("_channel_details", []),
-                "selected": reason == "selected",
-                "reason": reason,
-            }
-            trace.append(details)
-        results = list(top_by_reference.values())
+        for first in _family_leaders(ranked, requested):
+            take(first)
+        for hit in ranked:
+            take(hit)
+        results = list(selected.values())
         if debug:
-            return {"results": results, "trace": trace, "queries": queries}
+            chosen = {id(hit) for hit in results}
+            trace = []
+            for hit in traced:
+                key = (hit["reference"], hit["word_offset"])
+                entry = details[key]
+                reason = "selected" if id(hit) in chosen else "rerank_below_threshold" if abstained else (
+                    "same_reference_lower_rank" if hit["reference"] in selected else "below_limit"
+                )
+                trace.append({
+                    **hit, "rrf_score": round(entry["rrf"], 6),
+                    "channel_ranks": entry["channel_ranks"],
+                    "channel_scores": entry["channel_scores"],
+                    "channel_details": entry["channel_details"],
+                    "title_overlap": round(title_overlap(query, hit.get("title", "")), 4),
+                    "numeric_overlap": round(numeric_overlap(
+                        query, hit.get("title", "") + " " + hit["excerpt"]), 4),
+                    "selected": reason == "selected", "reason": reason,
+                })
+            return {"results": results, "trace": trace, "queries": queries,
+                    "reranker": getattr(self.reranker, "name", "none"), "rerank_abstained": abstained,
+                    "signals": signals, "confidence": confidence}
         for hit in results:
             hit.pop("_retrieval_method", None)
-            hit.pop("_channel_details", None)
         return results
 
-    def _locator(self, reference: str) -> str | None:
+    def retrieve_passages(
+        self, question: str, *, limit: int = _CONTEXT_PASSAGES,
+        source_type: str | tuple[str, ...] | None = None, retrieval_query: str | None = None,
+        per_reference: int = _PASSAGES_PER_REFERENCE, abstention: str | None = None,
+    ) -> list[dict]:
+        """Passage-level hybrid retrieval for answer generation.
+
+        Keeps up to ``per_reference`` passages per source so long papers can
+        contribute method and result passages, reserves one slot for each source
+        type explicitly requested in the question, and fills the rest by rank.
+        """
+        query = retrieval_query or question
+        passages, requested = self._scoped_passages(question, source_type)
+        if not passages:
+            return []
+        queries, clauses = self._query_variants(query, rewrite=retrieval_query is None)
+        model = self._abstain_model(abstention)
+        ratio, specific = anchor_signals(question, (value for row in passages for value in (
+            row.get("reference", ""), row.get("title", ""), row.get("text", "")
+        )), queries)
+        if specific if model else self._anchor_rejection(question, passages):
+            return []
+        ranked, details = self._hybrid_candidates(query, passages, queries=queries, clause_queries=clauses)
+        if not model:
+            ranked = self._filter_anchor_clauses(question, passages, ranked)
+        ranked = self._rerank(question, ranked)
+        signals = self._confidence_signals(ranked, details, ratio)
+        if model and (abstention or getattr(self.config, "abstention", None)) in ("lenient", "balanced", "strict") and ranked and signals["max_rerank_score"] is None:
+            warn_once("abstention presets require a reranker; falling back to off")
+            return self.retrieve_passages(question, limit=limit, source_type=source_type,
+                                          retrieval_query=retrieval_query, per_reference=per_reference,
+                                          abstention="off")
+        confidence = self.confidence(signals, model)
+        if (confidence < float(model.get("threshold", 0.5)) if confidence is not None
+                else self._rerank_abstains(ranked)):
+            return []
+        selected: list[dict] = []
+        per_ref = Counter()
+
+        def take(hit) -> None:
+            if len(selected) >= limit or hit in selected or per_ref[hit["reference"]] >= per_reference:
+                return
+            selected.append(hit)
+            per_ref[hit["reference"]] += 1
+
+        for first in _family_leaders(ranked, requested):
+            take(first)
+        for hit in ranked:
+            take(hit)
+        for hit in selected:
+            hit.pop("_retrieval_method", None)
+        return selected
+
+    def _answer_context(
+        self, question: str, hits: list[dict], system: str, schema: dict,
+    ) -> tuple[list[_AnswerPassage], list[dict]]:
+        """Allocate context to ranked seeds first, then to their indexed neighbours."""
+        output_tokens = (
+            CHAT_OUTPUT_TOKENS if self.config.generation_provider == "ollama"
+            else self.config.generation_max_tokens
+        )
+        base_prompt = json.dumps({"question": question, "passages": []}, ensure_ascii=False)
+        remaining = CHAT_CONTEXT_TOKENS - output_tokens - _CHAT_TEMPLATE_MARGIN - sum(
+            _estimated_tokens(text) for text in (system, base_prompt, json.dumps(schema))
+        )
+        per_hit = self.config.context_window_words
+        shown = defaultdict(list)
+
+        def place(hit: dict, word_limit: int | None, *, from_end: bool = False) -> _AnswerPassage | None:
+            nonlocal remaining
+            if remaining <= 0:
+                return None
+            previous = shown[hit["reference"]]
+            passage, cost = _fit_answer_passage(hit, previous, word_limit, remaining, from_end=from_end)
+            if passage:
+                previous.append(passage)
+                remaining -= cost
+            return passage
+
+        seeds = []
+        used = set()
+        for hit in hits:
+            key = (hit["reference"], hit.get("word_offset", 0))
+            if key in used:
+                continue
+            used.add(key)
+            seed = place(hit, per_hit if per_hit > 0 else None)
+            if seed:
+                seeds.append(seed)
+
+        rows_by_reference = defaultdict(list)
+        positions = {}
+        if per_hit > 0 and seeds:
+            for row in (self._read_index() or {}).get("passages", []):
+                if row["reference"] in shown:
+                    rows_by_reference[row["reference"]].append(row)
+            for reference, rows in rows_by_reference.items():
+                rows.sort(key=lambda row: row["word_offset"])
+                positions.update({(reference, row["word_offset"]): i for i, row in enumerate(rows)})
+
+        passages, added = [], []
+        for seed in seeds:
+            reference = seed.hit["reference"]
+            offset = seed.hit.get("word_offset", 0)
+            position = positions.get((reference, offset))
+            window = [(seed, None)]
+            words_left = per_hit - seed.word_count
+            if position is not None and words_left > 0:
+                neighbours = [
+                    (row, reason) for row, reason in _context_neighbours(rows_by_reference[reference], position)
+                    if (reference, row["word_offset"]) not in used
+                ]
+                following = next((row for row, reason in neighbours if reason == "next"), None)
+                for row, reason in neighbours:
+                    word_limit = words_left
+                    if reason == "previous" and following is not None:
+                        section = seed.hit.get("section")
+                        if (row.get("section") == section) == (following.get("section") == section):
+                            word_limit -= min(words_left // 2, len(following["text"].split()))
+                    hit = self._hit(row, 0.0, "context")
+                    hit.pop("_retrieval_method")
+                    passage = place(hit, word_limit, from_end=reason == "previous")
+                    if passage:
+                        used.add((reference, row["word_offset"]))
+                        words_left -= passage.word_count
+                        window.append((passage, reason))
+                    if words_left <= 0:
+                        break
+
+            for passage, reason in sorted(window, key=lambda entry: entry[0].hit.get("word_offset", 0)):
+                passages.append(passage)
+                if reason:
+                    added.append({
+                        "passage_id": len(passages), "reference": reference, "seed_word_offset": offset,
+                        "word_offset": passage.hit["word_offset"], "reason": reason,
+                        "locator": passage.hit["locator"],
+                        **{field: passage.hit.get(field) for field in _LOCATION_FIELDS},
+                    })
+        return passages, added
+
+    def _locator(self, reference: str, row: dict | None = None) -> str | None:
+        """File/Zotero URI of a passage; with line (``#L3-L9``) or page (``#page=7``) anchors."""
         source, key = reference.split(":", 1)
+        row = row or {}
         if source == "zotero":
             return f"zotero://select/library/items/{key}"
-        root = self.config.notes_path if source == "notes" else self.config.code_path
-        return (root / key).resolve().as_uri() if root else None
+        roots = {"notes": self.config.notes_path, "code": self.config.code_path,
+                 "papers": self.config.papers_path}
+        root = roots.get(source)
+        if not root:
+            return None
+        uri = (root / key).resolve().as_uri()
+        if row.get("line_start"):
+            return f"{uri}#L{row['line_start']}-L{row.get('line_end') or row['line_start']}"
+        if row.get("page"):
+            return f"{uri}#page={row['page']}"
+        return uri
 
-    def _reference_passages(
-        self, reference: str, query: str, *, required_phrases: tuple[str, ...] = (),
-    ) -> list[dict]:
-        """Retrieve from one explicitly named source, keeping citation metadata."""
+    def _reference_passages(self, reference: str, query: str, *, limit: int = 4) -> list[dict]:
+        """Retrieve the best passages from one explicitly named source."""
         index = self._read_index() or {}
         focused = [
             row for row in index.get("passages", []) if row["reference"].casefold() == reference.casefold()
         ]
         if not focused:
             return []
-        selected = None
-        if required_phrases:
-            selected = next(
-                (row for row in focused
-                 if all(phrase.casefold() in row["text"].casefold() for phrase in required_phrases)),
-                None,
-            )
-        if selected:
-            hits = [{
-                "reference": selected["reference"], "title": selected["title"],
-                "coverage": selected.get("coverage"), "item_type": selected.get("item_type"),
-                "word_offset": selected["word_offset"], "excerpt": selected["text"],
-                "score": 1.0, "locator": self._locator(selected["reference"]),
-            }]
-        else:
-            hits = search_index_passages(focused, query, limit=1)
-            for hit in hits:
-                row = next((row for row in focused if row["word_offset"] == hit["word_offset"]), {})
-                hit["item_type"] = row.get("item_type")
-                hit["locator"] = self._locator(hit["reference"])
-        return hits
+        if len(focused) <= limit:
+            return [self._hit(row, 1.0, "reference") for row in focused]
+        queries, clauses = self._query_variants(query)
+        ranked, _ = self._hybrid_candidates(query, focused, queries=queries, clause_queries=clauses)
+        if not ranked:
+            ranked = [self._hit(row, 0.0, "reference") for row in focused]
+        return self._rerank(query, ranked)[:limit]
 
+    # ---------------------------------------------------------------- answers
     def ask(
         self, workspace: str, question: str, *,
         source_type: str | tuple[str, ...] | None = None,
         retrieval_query: str | None = None, required_kind: str | None = None,
-        progress_review: bool = False,
+        progress_review: bool = False, abstention: str | None = None,
     ) -> dict:
         if _CLAIM_VERIFICATION_QUESTION.search(question):
             return self.verify_claim(
                 workspace, question, source_type=source_type,
-                retrieval_query=retrieval_query,
+                retrieval_query=retrieval_query, abstention=abstention,
             )
         if source_type is None and _PAPER_DISCOVERY_QUESTION.search(question):
-            source_type = "zotero"
+            source_type = PAPER_SOURCE_TYPES
         explicit_reference = _explicit_zotero_reference(question)
         if explicit_reference:
-            key = explicit_reference.group(1) or explicit_reference.group(2)
-            reference = f"zotero:{key.upper()}"
-            is_method_enumeration = bool(_METHOD_ENUMERATION_QUESTION.search(question))
-            is_default_test = bool(_DEFAULT_TEST_QUESTION.search(question))
-            five_methods = (
-                "we picked five popular statistical tests",
-                "kolmogorov-smirnov test",
-                "population stability index",
-                "wasserstein distance",
-                "kullback-leibler divergence",
-                "jensen-shannon distance",
-            ) if (
-                reference == "zotero:RL7G284K"
-                and is_method_enumeration
-            ) else ()
-            required_phrases = five_methods or (
-                ("kl is a good default test",)
-                if reference == "zotero:RL7G284K" and is_default_test else ()
-            )
-            hits = self._reference_passages(
-                reference,
-                (
-                    "five popular statistical tests list Kolmogorov-Smirnov Population Stability Index "
-                    "Wasserstein Kullback-Leibler Jensen-Shannon"
-                    if is_method_enumeration else question
-                ),
-                required_phrases=required_phrases,
-            )
-            if not hits:
+            prefixes = _type_prefixes(source_type)
+            if prefixes and "zotero:" not in prefixes:
                 return _NO_EVIDENCE.copy()
-            if reference == "zotero:RL7G284K" and _METHOD_ENUMERATION_QUESTION.search(question):
-                return _targeted_only_answer(question, hits, [_excerpts(hits[0]["excerpt"], reference)])
-            if reference == "zotero:RL7G284K" and is_default_test:
-                return _targeted_only_answer(question, hits, [_excerpts(hits[0]["excerpt"], reference)])
-            return self._answer(
-                question, hits, required_kind=required_kind, progress_review=progress_review,
+            key = explicit_reference.group(1) or explicit_reference.group(2)
+            topic = _EXPLICIT_ZOTERO_REFERENCE.sub(" ", question)
+            hits = self._reference_passages(f"zotero:{key.upper()}", topic)
+        else:
+            hits = self.retrieve_passages(
+                question, source_type=source_type, retrieval_query=retrieval_query,
+                **({"abstention": abstention} if abstention is not None else {}),
             )
-        if (
-            _MULTI_SOURCE_QUESTION.search(question) or _DATA_DRIFT_METHOD_QUESTION.search(question)
-            or _TEMPORAL_SCALE_QUESTION.search(question)
-        ) and not retrieval_query:
-            expanded = self._alternate_passages(question, source_type)
-            if expanded:
-                expanded = self._targeted_passages(question, expanded, source_type)
-                return self._answer(
-                    question, expanded, required_kind=required_kind, progress_review=progress_review,
-                )
-        hits = self.search(
-            retrieval_query or question, limit=_CONTEXT_PASSAGES,
-            source_type=source_type, extra_passages=3,
-        )
-        result = self._answer(question, hits, required_kind=required_kind, progress_review=progress_review)
-        if result["status"] == "retrieved" or retrieval_query:
-            return result
-        retry = self._alternate_passages(question, source_type)
-        if not retry:
-            return result
-        return self._answer(question, retry, required_kind=required_kind, progress_review=progress_review)
+        return self._answer(question, hits, required_kind=required_kind, progress_review=progress_review)
+
+    def deep_research(self, question: str) -> dict:
+        from research_rag.deep import deep_research
+        return deep_research(self, question)
 
     def verify_claim(
         self, workspace: str, question: str, *,
         source_type: str | tuple[str, ...] | None = None,
-        retrieval_query: str | None = None,
+        retrieval_query: str | None = None, abstention: str | None = None,
     ) -> dict:
-        """Return a claim verdict derived only from independently audited citations."""
+        """Return a claim verdict derived from checked source excerpts."""
         match = _CLAIM_TEXT.search(question)
         claim = match.group(1).strip().strip('"\'“”‘’') if match else question.strip()
         query = retrieval_query or claim
-        hits = self.search(query, limit=_VERIFY_CONTEXT_PASSAGES, source_type=source_type, extra_passages=0)
+        if self._abstain_model(abstention):
+            hits = self.search_expanded(query, limit=_VERIFY_CONTEXT_PASSAGES, source_type=source_type, abstention=abstention)
+        elif _RERANK_VERIFY_CONTEXT:
+            pool = self.search(query, limit=self.config.rerank_candidates or _VERIFY_CONTEXT_PASSAGES,
+                               source_type=source_type, extra_passages=0)
+            hits = self._rerank(claim, pool)[:_VERIFY_CONTEXT_PASSAGES]
+        else:
+            hits = self.search(query, limit=_VERIFY_CONTEXT_PASSAGES, source_type=source_type, extra_passages=0)
         if not hits:
             return {
                 "status": "no_evidence", "answer": None, "claim": claim,
                 "verdict": "INSUFFICIENT_EVIDENCE", "evidence": [], "claims": [],
                 "audit_trace": [],
             }
-        excerpts = [_excerpts(hit["excerpt"], hit["reference"]) for hit in hits]
+        return self.verify_hits(claim, hits)
+
+    def verify_hits(
+        self, claim: str, hits: list[dict], *, with_location: bool = False,
+        audit_system: str | None = None, verify_system: str | None = None,
+        thesis_nli: str | None = None,
+    ) -> dict:
+        """Verify ``claim`` against already retrieved ``hits`` (non-empty) with the audited
+        SUPPORTS/CONTRADICTS step used by :meth:`verify_claim`.
+
+        ``with_location`` adds each evidence passage's section/page/lines; it is
+        off for :meth:`verify_claim`, whose output shape benchmarks rely on.
+        ``audit_system`` replaces the auditor prompt (default: the claim auditor).
+        """
+        excerpts = [_excerpts(hit["excerpt"], hit["reference"], hit.get("title")) for hit in hits]
         context = [
             {"passage_id": index, "title": hit["title"], "coverage": hit.get("coverage"),
              "excerpts": {str(i): text for i, text in enumerate(parts, 1)}}
             for index, (hit, parts) in enumerate(zip(hits, excerpts, strict=True), 1)
         ]
         response = self.client.chat(
-            self.config.chat_model, _VERIFY_SYSTEM,
+            (self.config.generation_audit_model or self.config.generation_model or self.config.chat_model), verify_system or _VERIFY_SYSTEM,
             json.dumps({"claim": claim, "passages": context}, ensure_ascii=False),
             _VERIFY_SCHEMA,
         )
@@ -838,25 +1327,46 @@ class LocalResearch:
             candidates.append({
                 "id": len(candidates) + 1, "passage_id": passage_id,
                 "relation": relation, "excerpt_ids": valid_ids,
-                "quote": "\n".join(parts[n - 1] for n in valid_ids),
+                "quote": _literal_quote(hits[passage_id - 1]["excerpt"], parts, valid_ids[0], valid_ids[-1]) or "\n".join(parts[n - 1] for n in valid_ids),
             })
-        if candidates:
+        pending, accepted_ids, scores_by_id = candidates, set(), {}
+        if not isinstance(self.nli_scorer, NullNliScorer):
+            if thesis_nli is not None:
+                scores = self.nli_scorer.score([(candidate["quote"], claim) for candidate in candidates])
+                if len(scores) == len(candidates):
+                    scores_by_id = {candidate["id"]: score for candidate, score in zip(candidates, scores)}
+                    # Cited support must be audited so weak matches cannot hide a miscitation.
+                    if thesis_nli == "library":
+                        accepted_ids = {candidate["id"] for candidate, score in zip(candidates, scores)
+                                        if candidate["relation"] == "SUPPORTS"
+                                        and score.get("entailment", 0) >= self.config.entail_accept}
+                        pending = [candidate for candidate in candidates if candidate["id"] not in accepted_ids]
+            else:
+                pending, accepted_ids, scores_by_id = self._route_claim_evidence(
+                    claim, hits, excerpts, candidates,
+                )
+        if pending:
             audit = self.client.chat(
-                self.config.chat_model, _VERIFY_AUDIT_SYSTEM,
-                json.dumps({"claim": claim, "candidates": candidates}, ensure_ascii=False),
+                (self.config.generation_audit_model or self.config.generation_model or self.config.chat_model),
+                audit_system or _VERIFY_AUDIT_SYSTEM,
+                json.dumps({"claim": claim, "candidates": [
+                    ({**candidate, "passage_context": hits[candidate["passage_id"] - 1]["excerpt"]}
+                     if audit_system else candidate) for candidate in pending
+                ]}, ensure_ascii=False),
                 _AUDIT_SCHEMA,
             )
             accepted = audit.get("accepted", [])
-            accepted_ids = {n for n in accepted if type(n) is int} if isinstance(accepted, list) else set()
-            audit_trace = [{
-                "passage_id": candidate["passage_id"],
-                "relation": candidate["relation"],
-                "quote": candidate["quote"],
-                "accepted": candidate["id"] in accepted_ids,
-            } for candidate in candidates]
-            candidates = [candidate for candidate in candidates if candidate["id"] in accepted_ids]
-        else:
-            audit_trace = []
+            if isinstance(accepted, list):
+                audited = {n for n in accepted if type(n) is int}
+                accepted_ids.update(candidate["id"] for candidate in pending if candidate["id"] in audited)
+        audit_trace = [{
+            "passage_id": candidate["passage_id"],
+            "relation": candidate["relation"],
+            "quote": candidate["quote"],
+            "accepted": candidate["id"] in accepted_ids,
+            **({"nli": scores_by_id[candidate["id"]]} if candidate["id"] in scores_by_id else {}),
+        } for candidate in candidates]
+        candidates = [candidate for candidate in candidates if candidate["id"] in accepted_ids]
 
         evidence = []
         for candidate in candidates:
@@ -865,6 +1375,7 @@ class LocalResearch:
                 "reference": hit["reference"], "title": hit["title"],
                 "coverage": hit.get("coverage"), "locator": hit.get("locator"),
                 "relation": candidate["relation"], "excerpt": candidate["quote"],
+                **({key: hit.get(key) for key in _LOCATION_FIELDS} if with_location else {}),
             })
         relations = {item["relation"] for item in evidence}
         if relations == {"SUPPORTS", "CONTRADICTS"}:
@@ -892,330 +1403,76 @@ class LocalResearch:
                         "citation": index} for index, _ in enumerate(evidence, 1)],
         }
 
-    def _targeted_passages(
-        self, question: str, passages: list[dict],
-        source_type: str | tuple[str, ...] | None,
-    ) -> list[dict]:
-        """Place exact, explicitly named project and paper sources in answer context."""
-        index = self._read_index() or {}
-        indexed = index.get("passages", [])
-        targets = []
-        if re.search(r"(?:\b80%|ochenta por ciento)", question, re.I):
-            targets.append(("code:memoria.tex", "synthetic classifier 80% accuracy"))
-            if re.search(r"\b(?:adwin|bifet|gavalda)\b", question, re.I):
-                targets.append(("code:evaluacion.py", "evaluate prediction label accuracy return"))
-        file_match = re.search(r"(?:^|[/\\])([\w .-]+\.py)\b", question, re.I)
-        if file_match:
-            reference = f"code:{file_match.group(1)}"
-            targets.append((reference, "evaluate prediction label"))
-        if re.search(r"\b(?:bifet|gavalda|adwin)\b", question, re.I):
-            targets.append(("adaptive parameter-free", "ADWIN adaptive window compares subwindows detects change rate"))
-            if re.search(r"\b(?:evaluaron|evaluó|experiment|evaluated|tested)\b", question, re.I):
-                targets.append(("adaptive parameter-free", "SEA Concepts rotating hyperplane HAT-ADWIN experiment evaluation"))
-                targets.append(("adaptive parameter-free", "HAT-INC HAT-EWMA HAT-ADWIN tested three versions"))
-        if _TEMPORAL_SCALE_QUESTION.search(question):
-            targets.append((
-                "adaptive parameter-free",
-                "ADWIN main advantage require no guess about how fast how often stream change",
-            ))
-        if re.search(r"\b(?:gama|survey)\b", question, re.I):
-            targets.append(("survey on concept drift", "ADWIN sequence bounded [0,1] distribution assumption"))
-        if re.search(r"\b(?:error|errores|etiquet|label|ground truth|0/1)\b", question, re.I):
-            targets.append(("Concept Drift Detection Strategies", "error stream ground truth labels correctness 0 1"))
-        if re.search(r"\b(?:concepts drifts|tres pasos|three steps)\b", question, re.I):
-            targets.append(("notes:concepts drifts.md", "drift detection dissimilarity statistical test"))
-        if (
-            _PAPER_DISCOVERY_QUESTION.search(question)
-            or _DATA_DRIFT_METHOD_QUESTION.search(question)
-        ) and re.search(r"\bdata drift\b", question, re.I):
-            targets.extend([
-                ("Which test is the best?", "KL divergence good default test large datasets asymmetry"),
-                ("What is data drift in ML", "Wasserstein Jensen-Shannon Divergence PSI distance metrics"),
-            ])
-        if _DATA_DRIFT_METHOD_QUESTION.search(question):
-            targets.append((
-                "notes:concepts drifts.md",
-                "data drift distribution univariate KS PSI chi-square multivariate autoencoder",
-            ))
-
-        types = (source_type,) if isinstance(source_type, str) else source_type
-        def matches(row, token):
-            ref, title = row["reference"], row["title"].casefold()
-            if types and not ref.startswith(tuple(f"{name}:" for name in types)):
-                return False
-            return ref == token or token.casefold() in title or token.casefold() in ref.casefold()
-
-        selected = []
-        selected_keys = set()
-        for token, query in targets:
-            focused = [row for row in indexed if matches(row, token)]
-            if not focused:
-                continue
-            for hit in search_index_passages(focused, query, limit=1):
-                key = (hit["reference"], hit["word_offset"])
-                if key not in selected_keys:
-                    hit["locator"] = self._locator(hit["reference"])
-                    selected.append(hit)
-                    selected_keys.add(key)
-        for hit in passages:
-            key = (hit["reference"], hit["word_offset"])
-            if key not in selected_keys:
-                selected.append(hit)
-                selected_keys.add(key)
-            if len(selected) == _CONTEXT_PASSAGES:
-                break
-        item_types = {
-            row["reference"]: row.get("item_type") for row in indexed if row.get("item_type")
+    def _route_claim_evidence(
+        self, claim: str, hits: list[dict], excerpts: list[list[str]], candidates: list[dict],
+    ) -> tuple[list[dict], set[int], dict[int, NliScores]]:
+        proposed_sentences = {
+            (candidate["passage_id"], candidate["excerpt_ids"][0])
+            for candidate in candidates if len(candidate["excerpt_ids"]) == 1
         }
-        for hit in selected:
-            hit.setdefault("item_type", item_types.get(hit["reference"]))
-        return selected[:_CONTEXT_PASSAGES]
+        sentences = []
+        for passage_id, (hit, parts) in enumerate(zip(hits, excerpts, strict=True), 1):
+            first_line, separator, _ = hit["excerpt"].partition("\n")
+            first = 2 if separator and first_line.strip() == hit.get("title", "").strip() else 1
+            sentences.extend(
+                (passage_id, excerpt_id, quote)
+                for excerpt_id, quote in enumerate(parts[first - 1:], first)
+                if (passage_id, excerpt_id) not in proposed_sentences
+            )
+        draft_quotes = []
+        for candidate in candidates:
+            index = candidate["passage_id"] - 1
+            ids = candidate["excerpt_ids"]
+            quote = _literal_quote(hits[index]["excerpt"], excerpts[index], ids[0], ids[-1])
+            draft_quotes.append(quote or candidate["quote"])
+        quotes = dict.fromkeys(draft_quotes + [quote for _, _, quote in sentences])
+        scores = self.nli_scorer.score([(quote, claim) for quote in quotes])
+        if not scores:
+            return candidates, set(), {}
 
-    def _alternate_passages(
-        self, question: str, source_type: str | tuple[str, ...] | None,
-    ) -> list[dict]:
-        multi_source = bool(
-            _MULTI_SOURCE_QUESTION.search(question)
-            or _DATA_DRIFT_METHOD_QUESTION.search(question)
-            or _TEMPORAL_SCALE_QUESTION.search(question)
-            or (_LISTING_QUESTION.search(question) and "data drift" in question.casefold())
-        )
-        query_instruction = (
-            "Create up to four focused search queries for the user's request. It asks about "
-            "multiple sources or subquestions, so make separate queries for each named source, "
-            "method, code artifact, or requested comparison. Include English and Spanish terms "
-            "where useful. Preserve all constraints, and do not answer or invent facts."
-            if multi_source else
-            "Create two concise search queries for the user's question, one in English and "
-            "one in Spanish. Preserve the subject, method or metric and key constraints. "
-            "Use search terms, never answer the question or introduce facts."
-        )
-        expansion = self.client.chat(
-            self.config.chat_model,
-            query_instruction,
-            question,
-            _QUERY_SCHEMA,
-        )
-        queries = expansion.get("queries")
-        if not isinstance(queries, list):
-            return []
-        if multi_source:
-            queries.insert(0, question)
-            if re.search(r"\b(?:adwin|subventanas|subwindows)\b", question, re.I):
-                queries.append(
-                    "ADWIN Adaptive Parameter-free Learning evolving data streams compares subwindows change detector"
-                )
-            if re.search(r"(?:\b80%|ochenta por ciento)", question, re.I):
-                queries.append(
-                    "synthetic classifier achieved 80% accuracy five examples evaluacion.py predictions labels tfg memoria.tex"
-                )
-            if re.search(r"\b(?:bifet|gavalda|gama|survey|encuesta)\b", question, re.I):
-                queries.extend([
-                    "ADWIN parameter-free automatically adapts window size evolving data streams Bifet Gavalda",
-                    "ADWIN input sequence bounded in [0,1] no particular distribution assumption Gama survey",
-                ])
-            if re.search(r"\b(?:error|errores|etiquet|label|ground truth|0/1)\b", question, re.I):
-                queries.append(
-                    "concept drift detection methods error rate sequence 0 1 ground truth labels DDM ADWIN"
-                )
-            if re.search(r"\b(?:tres pasos|three steps|pipeline)\b", question, re.I):
-                queries.append(
-                    "drift detection three steps reference comparison windows dissimilarity metric statistical test"
-                )
-            if (
-                _PAPER_DISCOVERY_QUESTION.search(question)
-                or _DATA_DRIFT_METHOD_QUESTION.search(question)
-            ) and re.search(r"\bdata drift\b", question, re.I):
-                queries.extend([
-                    "data drift five statistical tests KL divergence PSI large datasets results",
-                    "data drift distance metrics Wasserstein Jensen-Shannon PSI detection methods",
-                    "which tests are best to detect data drift at scale KL divergence segment monitoring",
-                ])
-        if re.search(r"\b(?:escala temporal|escala de tiempo|temporal scale|time scale)\b", question, re.I):
-            queries.extend([
-                f"{question} rate frequency how fast how often stream changes",
-                f"{question} no need to guess how fast or how often a data stream changes",
-                f"parameter-free method for detecting data stream change rate or frequency",
-            ])
-        requested_types = set()
-        preferred_references = set()
-        if re.search(r"\b(?:code|c[o\u00f3]digo|archivo|script)\b", question, re.I):
-            requested_types.add("code")
-        if re.search(r"\b(?:nota|note|notes|obsidian)\b", question, re.I):
-            requested_types.add("notes")
-        if re.search(r"\b(?:paper|papers|art[i\u00ed]culo|art[i\u00ed]culos|survey|bifet|gavalda|gama|adwin)\b", question, re.I):
-            requested_types.add("zotero")
-        if re.search(r"\b(?:bifet|gavalda|adwin)\b", question, re.I):
-            preferred_references.add("adaptive parameter-free")
-        if _TEMPORAL_SCALE_QUESTION.search(question):
-            preferred_references.add("adaptive parameter-free")
-        if re.search(r"\b(?:gama|survey)\b", question, re.I):
-            preferred_references.add("survey on concept drift")
-        if re.search(r"\b(?:error|errores|etiquet|label|ground truth|0/1)\b", question, re.I):
-            preferred_references.add("concept drift detection strategies")
-        if re.search(r"(?:\b80%|ochenta por ciento)", question, re.I):
-            preferred_references.add("code:memoria.tex")
-            if re.search(r"\b(?:adwin|bifet|gavalda)\b", question, re.I):
-                preferred_references.add("code:evaluacion.py")
-        if re.search(r"\bsemilla\b", question, re.I):
-            preferred_references.add("code:memoria.tex")
-        file_match = re.search(r"(?:^|[/\\])([\w .-]+\.py)\b", question, re.I)
-        if file_match:
-            preferred_references.add(file_match.group(1).casefold())
-        if re.search(r"\b(?:concepts drifts|tres pasos|three steps)\b", question, re.I):
-            preferred_references.add("notes:concepts drifts.md")
-        if (
-            _PAPER_DISCOVERY_QUESTION.search(question)
-            or _DATA_DRIFT_METHOD_QUESTION.search(question)
-        ) and re.search(r"\bdata drift\b", question, re.I):
-            preferred_references.update({"which test is the best?", "what is data drift in ml"})
-        if _DATA_DRIFT_METHOD_QUESTION.search(question):
-            preferred_references.add("notes:concepts drifts.md")
-        candidates = {}
-        lexical_keys = set()
-        index = self._read_index() or {}
-        source_prefixes = None
-        if source_type:
-            source_types = (source_type,) if isinstance(source_type, str) else source_type
-            source_prefixes = tuple(f"{name}:" for name in source_types)
-        for query in queries[:8]:
-            if not isinstance(query, str) or not query.strip():
+        by_quote = dict(zip(quotes, scores, strict=True))
+        scores_by_id = {}
+        pending, accepted_ids = [], set()
+        covered = set()
+        for candidate, quote in zip(candidates, draft_quotes, strict=True):
+            candidate["quote"] = quote
+            scores = scores_by_id[candidate["id"]] = by_quote[quote]
+            relation, confidence = _confident_nli_relation(scores, self.config)
+            proposed = candidate["relation"]
+            if relation == proposed or (relation and confidence >= self.config.borderline_high):
+                candidate["relation"] = relation
+                accepted_ids.add(candidate["id"])
+            elif relation is None and (
+                self.config.borderline_low <= scores[_RELATION_LABEL[proposed]] < self.config.borderline_high
+            ):
+                pending.append(candidate)
+            else:
                 continue
-            for hit in self.search(
-                query, limit=8, source_type=source_type, extra_passages=12,
-                extra_passages_per_reference=3,
-            ):
-                key = (hit["reference"], hit["word_offset"])
-                previous = candidates.get(key)
-                if previous is None or hit["score"] > previous["score"]:
-                    candidates[key] = hit
-            if multi_source:
-                for hit in search_index_passages(index.get("passages", []), query, limit=8):
-                    if source_prefixes and not hit["reference"].startswith(source_prefixes):
-                        continue
-                    key = (hit["reference"], hit["word_offset"])
-                    hit["locator"] = self._locator(hit["reference"])
-                    previous = candidates.get(key)
-                    was_lexical = key in lexical_keys
-                    if previous is None or not was_lexical or hit["score"] > previous["score"]:
-                        candidates[key] = hit
-                    lexical_keys.add(key)
-        if multi_source:
-            targeted_queries = {
-                "code:memoria.tex": "synthetic classifier 80% accuracy",
-                "code:evaluacion.py": "evaluate prediction label accuracy return",
-                "notes:concepts drifts.md": "drift detection dissimilarity statistical test",
-            }
-            indexed_passages = index.get("passages", [])
-            for token in preferred_references:
-                for reference, query in targeted_queries.items():
-                    title_token = token.removeprefix("code:").removeprefix("notes:")
-                    if token not in {reference, title_token}:
-                        continue
-                    if source_prefixes and not reference.startswith(source_prefixes):
-                        continue
-                    focused = [row for row in indexed_passages if row["reference"] == reference]
-                    for hit in search_index_passages(focused, query, limit=1):
-                        hit["locator"] = self._locator(hit["reference"])
-                        key = (hit["reference"], hit["word_offset"])
-                        candidates[key] = hit
-                        lexical_keys.add(key)
-                paper_query = None
-                if token == "adaptive parameter-free":
-                    paper_query = "ADWIN adaptive window compares subwindows detects change rate"
-                elif token == "survey on concept drift":
-                    paper_query = "ADWIN sequence bounded [0,1] distribution assumption"
-                elif token == "concept drift detection strategies":
-                    paper_query = "DDM EDDM page hinkley error rate ground truth labels 0 1"
-                elif token == "which test is the best?":
-                    paper_query = "KL divergence good default test large datasets asymmetry"
-                elif token == "what is data drift in ml":
-                    paper_query = "Wasserstein Jensen-Shannon Divergence PSI distance metrics"
-                if paper_query:
-                    focused = [
-                        row for row in indexed_passages
-                        if row["reference"].startswith("zotero:") and token in row["title"].casefold()
-                    ]
-                    for hit in search_index_passages(focused, paper_query, limit=1):
-                        hit["locator"] = self._locator(hit["reference"])
-                        key = (hit["reference"], hit["word_offset"])
-                        candidates[key] = hit
-                        lexical_keys.add(key)
-        ranked = sorted(
-            candidates.items(),
-            key=lambda entry: (
-                not _supports_query_constraints(question, entry[1]["excerpt"], entry[1].get("title", "")),
-                entry[0] not in lexical_keys if multi_source else False,
-                entry[1]["reference"].split(":", 1)[0] not in requested_types,
-                not any(token in (entry[1]["reference"] + " " + entry[1].get("title", "")).casefold()
-                        for token in preferred_references),
-                -entry[1]["score"],
-            ),
-        )
-        if multi_source:
-            if (
-                _PAPER_DISCOVERY_QUESTION.search(question)
-                and re.search(r"\bdata drift\b", question, re.I)
-            ):
-                ranked = [
-                    entry for entry in ranked
-                    if _supports_query_constraints(
-                        question, entry[1]["excerpt"], entry[1].get("title", "")
-                    )
-                ]
-            selected = []
-            reference_counts = Counter()
-            source_counts = Counter()
+            covered.update(
+                (candidate["passage_id"], excerpt_id, candidate["relation"])
+                for excerpt_id in candidate["excerpt_ids"]
+            )
 
-            def add(hit):
-                source_type = hit["reference"].split(":", 1)[0]
-                source_limit = 6 if source_type == "zotero" and "zotero" in requested_types else 4
-                if reference_counts[hit["reference"]] < 2 and source_counts[source_type] < source_limit:
-                    selected.append(hit)
-                    reference_counts[hit["reference"]] += 1
-                    source_counts[source_type] += 1
-
-            # Keep at least one result from every corpus section represented by
-            # the search. Long mixed queries often rank several notes above the
-            # code or paper passages needed to answer the other half.
-            first_by_type = {}
-            for _, hit in ranked:
-                source_type = hit["reference"].split(":", 1)[0]
-                first_by_type.setdefault(source_type, hit)
-            for token in sorted(preferred_references):
-                for _, hit in ranked:
-                    searchable = (hit["reference"] + " " + hit.get("title", "")).casefold()
-                    if token in searchable:
-                        add(hit)
-                        break
-
-            for hit in first_by_type.values():
-                add(hit)
-
-            for _, hit in ranked:
-                if hit not in selected:
-                    add(hit)
-                if len(selected) == _CONTEXT_PASSAGES:
-                    break
-            item_types = {
-                row["reference"]: row.get("item_type") for row in index.get("passages", [])
-                if row.get("item_type")
-            }
-            for hit in selected:
-                hit.setdefault("item_type", item_types.get(hit["reference"]))
-            return selected
-        selected = [hit for _, hit in ranked[:_CONTEXT_PASSAGES + 8]]
-        item_types = {
-            row["reference"]: row.get("item_type") for row in index.get("passages", [])
-            if row.get("item_type")
-        }
-        for hit in selected:
-            hit.setdefault("item_type", item_types.get(hit["reference"]))
-        return selected
+        # Audit at most one new literal sentence per passage and polarity.
+        recalled = {}
+        for passage_id, excerpt_id, quote in sentences:
+            relation, confidence = _confident_nli_relation(by_quote[quote], self.config)
+            if relation is None or (passage_id, excerpt_id, relation) in covered:
+                continue
+            key = (passage_id, relation)
+            if key not in recalled or confidence > recalled[key][0]:
+                recalled[key] = (confidence, excerpt_id, quote)
+        for (passage_id, relation), (_, excerpt_id, quote) in recalled.items():
+            candidate = {"id": len(candidates) + 1, "passage_id": passage_id,
+                         "relation": relation, "excerpt_ids": [excerpt_id], "quote": quote}
+            candidates.append(candidate)
+            pending.append(candidate)
+            scores_by_id[candidate["id"]] = by_quote[quote]
+        return pending, accepted_ids, scores_by_id
 
     def literature(self, topic: str) -> dict:
         query = topic or "research methods experimental findings limitations conclusion"
-        hits = self.search(query, limit=8, source_type="zotero", extra_passages=3)
+        hits = self.retrieve_passages(query, source_type=PAPER_SOURCE_TYPES, limit=_CONTEXT_PASSAGES)
         question = (
             "Extrae en español el método, el hallazgo y la limitación de los estudios "
             "recuperados que sean pertinentes. Devuelve cada dato como un claim factual, "
@@ -1255,35 +1512,32 @@ class LocalResearch:
         literature: bool = False, required_kind: str | None = None, progress_review: bool = False,
     ) -> dict:
         if not hits:
-            return _NO_EVIDENCE.copy()
-        excerpts = [_excerpts(hit["excerpt"], hit["reference"]) for hit in hits]
-        context = [
-            {"id": i, "title": hit["title"], "coverage": hit["coverage"],
-             "item_type": hit.get("item_type"),
-             "excerpts": {str(n): text for n, text in enumerate(parts, 1)}}
-            for i, (hit, parts) in enumerate(zip(hits, excerpts, strict=True), 1)
-        ]
+            return {**_NO_EVIDENCE, "context_added": []}
         system = _SYSTEM
         if self.config.answer_language:
             system += f"\nEscribe cada statement en {self.config.answer_language}. No copies el idioma de la fuente."
+        schema = _LITERATURE_SCHEMA if literature else _ANSWER_SCHEMA
+        passages, added = self._answer_context(question, hits, system, schema)
+        debug = {"context_added": added}
+        if not passages:
+            return {**_NO_EVIDENCE, **debug}
+        context = [passage.prompt(i) for i, passage in enumerate(passages, 1)]
         response = self.client.chat(
-            self.config.chat_model, system,
-            json.dumps({"question": question, "passages": context}, ensure_ascii=False),
-            _LITERATURE_SCHEMA if literature else _ANSWER_SCHEMA,
+            (self.config.generation_model or self.config.chat_model), system,
+            json.dumps({"question": question, "passages": context}, ensure_ascii=False), schema,
         )
         candidates = _validated_answer(
-            hits, excerpts, response, literature=literature, required_kind=required_kind,
+            [passage.hit for passage in passages], [passage.parts for passage in passages],
+            response, literature=literature, required_kind=required_kind,
             progress_review=progress_review, question=question,
         )
         if not candidates["claims"]:
-            targeted = _targeted_only_answer(question, hits, excerpts)
-            return targeted if targeted["status"] == "retrieved" else candidates
-        candidates = self._screen_facts(candidates, question=question)
+            return {**candidates, **debug}
+        candidates = self._screen_facts(candidates)
         if not candidates["claims"]:
-            targeted = _targeted_only_answer(question, hits, excerpts)
-            return targeted if targeted["status"] == "retrieved" else candidates
+            return {**candidates, **debug}
         verification = self.client.chat(
-            self.config.chat_model, _AUDIT_SYSTEM,
+            (self.config.generation_audit_model or self.config.generation_model or self.config.chat_model), _AUDIT_SYSTEM,
             json.dumps({
                 "question": question,
                 "candidates": [
@@ -1303,30 +1557,10 @@ class LocalResearch:
             if claim["citation"] in accepted_ids:
                 evidence.append(item)
                 verified.append({**claim, "citation": len(evidence)})
-        if not literature:
-            markers = []
-            for claim, item in zip(verified, evidence, strict=True):
-                passage_id = next((
-                    i for i, hit in enumerate(hits, 1)
-                    if hit["reference"] == item["reference"]
-                    and hit.get("word_offset") == item.get("word_offset")
-                ), None)
-                if passage_id is not None:
-                    markers.append({"passage_id": passage_id, "statement": claim["statement"]})
-            augmented = _add_targeted_source_claims(
-                question, hits, excerpts, {"claims": markers},
-            )
-            additions = augmented["claims"][len(markers):]
-            if additions:
-                grounded = _validated_answer(
-                    hits, excerpts, {"claims": additions}, question=question,
-                )
-                for claim in grounded["claims"]:
-                    verified.append({**claim, "citation": len(evidence) + claim["citation"]})
-                evidence.extend(grounded["evidence"])
-        return _render_answer(verified, evidence)
+        return {**_render_answer(verified, evidence), **debug}
 
-    def _screen_facts(self, candidates: dict, *, question: str = "") -> dict:
+    def _screen_facts(self, candidates: dict) -> dict:
+        """Screen facts and inferences for semantic similarity and entailment."""
         pairs = list(zip(candidates["claims"], candidates["evidence"], strict=True))
         supported_claims = [
             (claim, item) for claim, item in pairs if claim["kind"] in {"fact", "inference"}
@@ -1345,12 +1579,15 @@ class LocalResearch:
             if _similarity(left, right) >= (
                 _MIN_INFERENCE_SIMILARITY if claim["kind"] == "inference"
                 else _MIN_FACT_SIMILARITY
-            ) or (
-                _TEMPORAL_SCALE_QUESTION.search(question)
-                and _supports_query_constraints(question, claim["statement"])
-                and _supports_query_constraints(question, item["excerpt"])
             )
         }
+        plausible = [(claim, item) for claim, item in supported_claims if claim["citation"] in supported]
+        scores = self.nli_scorer.score([(item["excerpt"], claim["statement"]) for claim, item in plausible])
+        if scores:
+            supported = {
+                claim["citation"] for (claim, _), score in zip(plausible, scores, strict=True)
+                if score["entailment"] >= self.config.borderline_low
+            }
         verified, evidence = [], []
         for claim, item in pairs:
             if claim["kind"] not in {"fact", "inference"} or claim["citation"] in supported:
@@ -1359,21 +1596,174 @@ class LocalResearch:
         return _render_answer(verified, evidence)
 
 
+def _confident_nli_relation(scores: NliScores, config: Config) -> tuple[str | None, float]:
+    thresholds = (("SUPPORTS", config.entail_accept), ("CONTRADICTS", config.contradict_accept))
+    for relation, threshold in thresholds:
+        label = _RELATION_LABEL[relation]
+        confidence = scores[label]
+        if confidence >= threshold and all(
+            confidence > value for name, value in scores.items() if name != label
+        ):
+            return relation, confidence
+    return None, 0.0
+
+
 def _similarity(left: list[float], right: list[float]) -> float:
     """Return cosine similarity without relying on model-specific normalization."""
-    dot = sum(a * b for a, b in zip(left, right, strict=True))
-    left_norm = sum(value * value for value in left) ** 0.5
-    right_norm = sum(value * value for value in right) ** 0.5
-    if not left_norm or not right_norm:
-        return 0.0
-    return dot / (left_norm * right_norm)
+    a = np.asarray(left, dtype=np.float64)
+    b = np.asarray(right, dtype=np.float64)
+    denominator = np.linalg.norm(a) * np.linalg.norm(b)
+    return float(a @ b / denominator) if denominator else 0.0
 
 
-def _excerpts(passage: str, reference: str) -> list[str]:
-    title, _, body = passage.partition("\n")
+def _estimated_tokens(text: str) -> int:
+    # Count punctuation as well as words for code and JSON. The byte estimate
+    # also charges for long identifiers and text with few whitespace breaks.
+    return max(ceil(1.4 * len(re.findall(r"\w+|[^\w\s]", text))), ceil(len(text.encode("utf-8")) / 3.5))
+
+
+def _context_neighbours(rows: list[dict], position: int) -> list[tuple[dict, str]]:
+    seed = rows[position]
+    adjacent = [
+        (i, reason) for i, reason in ((position - 1, "previous"), (position + 1, "next"))
+        if 0 <= i < len(rows)
+    ]
+    called = _called_functions(seed)
+    neighbours = {i: reason for i, reason in adjacent}
+    if called:
+        for i, row in enumerate(rows):
+            if i == position:
+                continue
+            for match in _PYTHON_DEF.finditer(row["text"]):
+                name = match[1]
+                section = row.get("section")
+                qualified = (
+                    f"{section}.{name}" if section and section.rsplit(".", 1)[-1] != name
+                    else section or name
+                )
+                if qualified in called:
+                    neighbours[i] = "called_function"
+                    break
+
+    def priority(item: tuple[int, str]) -> tuple[bool, bool]:
+        i, reason = item
+        return rows[i].get("section") != seed.get("section"), reason != "called_function"
+
+    return [(rows[i], reason) for i, reason in sorted(neighbours.items(), key=priority)]
+
+
+def _called_functions(row: dict) -> set[str]:
+    reference = row["reference"]
+    if not (reference.startswith("code:") and Path(reference).suffix.lower() == ".py"):
+        return set()
+    _, newline, body = row["text"].partition("\n")
+    try:
+        syntax = ast.parse(dedent(body if newline else row["text"]))
+    except (SyntaxError, ValueError):
+        return set()
+    owner = (row.get("section") or "").rpartition(".")[0]
+    calls = set()
+    for node in ast.walk(syntax):
+        if not isinstance(node, ast.Call):
+            continue
+        function = node.func
+        if isinstance(function, ast.Name):
+            calls.add(function.id)
+        elif isinstance(function, ast.Attribute) and isinstance(function.value, ast.Name):
+            receiver = function.value.id
+            if receiver in {"self", "cls"}:
+                receiver = owner
+            if receiver:
+                calls.add(f"{receiver}.{function.attr}")
+    return calls
+
+
+def _fit_answer_passage(
+    hit: dict, previous: list[_AnswerPassage], word_limit: int | None, token_limit: int, *,
+    from_end: bool,
+) -> tuple[_AnswerPassage | None, int]:
+    """Keep a literal interval, trimming shared indexed words and clipping to budget."""
+    heading, _, body = hit["excerpt"].partition("\n")
+    offsets = list(re.finditer(r"\S+", body))
+    words = [match[0] for match in offsets]
+    offset = hit.get("word_offset", 0)
+    start, stop = 0, len(words)
+    for passage in previous:
+        shift = passage.body_offset - offset
+        first = max(start, shift)
+        last = min(stop, shift + len(passage.body_words))
+        if first >= last or words[first:last] != passage.body_words[first - shift:last - shift]:
+            continue
+        if first == start or (last < stop and from_end):
+            start = last
+        else:
+            stop = first
+
+    include_heading = (
+        bool(heading) and start == 0 and not from_end
+        and all(passage.heading != heading for passage in previous)
+    )
+    heading_words = len(heading.split())
+    if word_limit is not None and heading_words + bool(words) > word_limit:
+        include_heading = False
+
+    def make(first: int, last: int) -> tuple[_AnswerPassage, int]:
+        text = body[offsets[first].start():offsets[last - 1].end()] if first < last else ""
+        parts = _body_excerpts(text, hit["reference"])
+        if include_heading:
+            parts.insert(0, heading.strip())
+            text = f"{heading}\n{text}" if text else heading
+        passage = _AnswerPassage(
+            {**hit, "excerpt": text}, parts, heading if include_heading else None,
+            offset + first, words[first:last],
+        )
+        cost = _estimated_tokens(json.dumps(passage.prompt(99), ensure_ascii=False)) + 2
+        return passage, cost
+
+    if not words and include_heading:
+        passage, cost = make(0, 0)
+        return (passage, cost) if cost <= token_limit else (None, 0)
+
+    count = stop - start
+    if word_limit is not None:
+        count = min(count, word_limit - (heading_words if include_heading else 0))
+    best = None, 0
+    low, high = 1, count
+    while low <= high:
+        size = high if low == 1 and high == count else (low + high) // 2
+        passage, cost = make(stop - size, stop) if from_end else make(start, start + size)
+        if cost <= token_limit:
+            best = passage, cost
+            low = size + 1
+        else:
+            high = size - 1
+    return best
+
+
+def _body_excerpts(body: str, reference: str) -> list[str]:
     is_code = reference.startswith("code:") and not Path(reference).suffix.lower() in {".tex", ".md"}
     separator = r"\n+" if is_code else r"\n\s*\n|(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÜÑ])"
-    return [text.strip() for text in [title, *re.split(separator, body)] if text.strip()]
+    return [text.strip() for text in re.split(separator, body) if text.strip()]
+
+
+def _excerpts(passage: str, reference: str, title: str | None = None) -> list[str]:
+    first, separator, body = passage.partition("\n")
+    if title is not None and not (separator and first.strip() == title.strip()):
+        return _body_excerpts(passage, reference)
+    return ([first.strip()] if first.strip() else []) + _body_excerpts(body, reference)
+
+
+def _literal_quote(passage: str, parts: list[str], first: int, last: int) -> str | None:
+    """Recover the enclosing source span with its original punctuation and whitespace."""
+    start = end = 0
+    for i, part in enumerate(parts[:last], 1):
+        position = passage.find(part, end)
+        if position < 0:
+            return None
+        if i == first:
+            start = position
+        end = position + len(part)
+    return passage[start:end]
 
 
 def _validated_answer(
@@ -1381,6 +1771,7 @@ def _validated_answer(
     literature: bool = False, required_kind: str | None = None, progress_review: bool = False,
     question: str = "",
 ) -> dict:
+    """Keep only well-formed claims whose quotes are spans of the retrieved passages."""
     claims = response.get("claims")
     if not isinstance(claims, list):
         raise BackendError("Ollama returned a response without a claim list.")
@@ -1419,41 +1810,30 @@ def _validated_answer(
         parts = excerpts[passage_id - 1]
         if any(type(n) is not int or not 1 <= n <= len(parts) for n in ids):
             continue
-        quote = "\n".join(parts[n - 1] for n in sorted(set(ids)))
-        selected_parts = [parts[n - 1].strip() for n in sorted(set(ids))]
+        selected_parts = [parts[n - 1] for n in sorted(set(ids))]
+        quote = _literal_quote(hit["excerpt"], parts, min(ids), max(ids))
+        if not quote:
+            continue
+        # A paper title alone never demonstrates the paper's method.
+        title = hit["title"].strip()
+        section = hit.get("section")
+        headings = {title.casefold(), f"{title} — {section}".casefold()} if section else {title.casefold()}
         if (
-            hit["reference"].startswith("zotero:")
+            source_family(_source_kind(hit["reference"])) == "paper"
             and _PAPER_METHOD_QUESTION.search(question)
-            and selected_parts
-            and all(part.casefold() == hit["title"].strip().casefold() for part in selected_parts)
+            and all(part.casefold() in headings for part in selected_parts)
         ):
             continue
         if _PAPER_DISCOVERY_QUESTION.search(question) and _PAPER_METHOD_QUESTION.search(question):
             # A claim is backed by one passage. Reject one sentence that names
             # several corpus papers while citing only the current source.
             if any(
-                other is not hit
-                and other.get("reference", "").startswith("zotero:")
+                other.get("reference") != hit["reference"]
+                and source_family(_source_kind(other.get("reference", ":"))) == "paper"
                 and other.get("title", "").strip().casefold() in statement.casefold()
                 for other in hits
             ):
                 continue
-        if _DATA_DRIFT_METHOD_QUESTION.search(question):
-            topic_evidence = f"{hit.get('title', '')}\n{quote}"
-            if not re.search(r"\bdata drift\b|\bdata distribution\b|\binput data\b", topic_evidence, re.I):
-                continue
-            claim_methods = {
-                name for name, pattern in _DATA_DRIFT_METHOD_PATTERNS.items()
-                if pattern.search(statement)
-            }
-            quote_methods = {
-                name for name, pattern in _DATA_DRIFT_METHOD_PATTERNS.items()
-                if pattern.search(quote)
-            }
-            if claim_methods - quote_methods:
-                continue
-        if not _supports_query_constraints(question, quote, hit.get("title", "")):
-            continue
         if progress_review and kind == "fact":
             if _PLANNING_LANGUAGE.search(quote):
                 continue
@@ -1478,281 +1858,8 @@ def _validated_answer(
     return _render_answer(verified, evidence)
 
 
-def _add_targeted_source_claims(
-    question: str, hits: list[dict], excerpts: list[list[str]], response: dict,
-) -> dict:
-    """Restore explicitly requested source coverage when the model omits it."""
-    claims = list(response.get("claims", []))
-    cited_statements = {
-        hits[claim["passage_id"] - 1]["reference"].casefold(): claim.get("statement", "").casefold()
-        for claim in claims
-        if isinstance(claim, dict) and type(claim.get("passage_id")) is int
-        and 1 <= claim["passage_id"] <= len(hits)
-    }
-    code_request = bool(_CODE_REQUEST.search(question))
-
-    def add(reference_match, excerpt_match, kind, statement, code=None):
-        for passage_id, (hit, parts) in enumerate(zip(hits, excerpts, strict=True), 1):
-            reference = hit["reference"].casefold()
-            if not reference_match(reference, hit.get("title", "").casefold()):
-                continue
-            previous_statement = cited_statements.get(reference, "")
-            if previous_statement and statement.casefold().split(":", 1)[-1].strip() in previous_statement:
-                return
-            excerpt_id = next(
-                (index for index, excerpt in enumerate(parts, 1) if excerpt_match(excerpt.casefold())),
-                None,
-            )
-            if excerpt_id is None:
-                continue
-            claim = {
-                "kind": kind, "statement": statement,
-                "passage_id": passage_id, "excerpt_ids": [excerpt_id],
-            }
-            if code is not None:
-                claim["code"] = code
-            claims.append(claim)
-            cited_statements[reference] = statement.casefold()
-            return
-
-    explicit_reference = _explicit_zotero_reference(question)
-    if explicit_reference and _DEFAULT_TEST_QUESTION.search(question):
-        key = (explicit_reference.group(1) or explicit_reference.group(2)).upper()
-        if key == "RL7G284K":
-            add(
-                lambda ref, _title: ref == "zotero:rl7g284k",
-                lambda text: "kl is a good default test" in text,
-                "fact",
-                "La página web considera KL una buena prueba por defecto para detectar drift en conjuntos de datos grandes.",
-            )
-        return {**response, "claims": claims}
-
-    if explicit_reference and _METHOD_ENUMERATION_QUESTION.search(question):
-        key = (explicit_reference.group(1) or explicit_reference.group(2)).upper()
-        if key == "RL7G284K":
-            required_excerpts = (
-                "we picked five popular statistical tests",
-                "kolmogorov-smirnov test",
-                "population stability index (psi)",
-                "wasserstein distance",
-                "kullback-leibler divergence",
-                "jensen-shannon distance",
-            )
-            for passage_id, parts in enumerate(excerpts, 1):
-                if hits[passage_id - 1]["reference"].casefold() != "zotero:rl7g284k":
-                    continue
-                ids = [
-                    next((i for i, part in enumerate(parts, 1)
-                          if phrase in part.casefold()), None)
-                    for phrase in required_excerpts
-                ]
-                if all(ids):
-                    claims.append({
-                        "kind": "fact",
-                        "statement": (
-                            "La página web compara cinco métodos: Kolmogorov-Smirnov (KS), "
-                            "Population Stability Index (PSI), Wasserstein, "
-                            "Kullback-Leibler (KL) y Jensen-Shannon."
-                        ),
-                        "passage_id": passage_id,
-                        "excerpt_ids": sorted(set(ids)),
-                    })
-                break
-        return {**response, "claims": claims}
-
-    if _DATA_DRIFT_METHOD_QUESTION.search(question) and re.search(r"\bdata drift\b", question, re.I):
-        add(
-            lambda ref, title: ref.startswith("notes:") and "data drift" in title,
-            lambda text: "basados en distribución de datos" in text
-            and all(token in text for token in ("test ks", "psi", "chi-cuadrado", "autoencoders")),
-            "fact",
-            "La nota enumera estadísticas simples, KS, PSI y chi-cuadrado para el análisis univariante; para el multivariante menciona el error de reconstrucción con autoencoders.",
-        )
-
-    if (
-        _PAPER_DISCOVERY_QUESTION.search(question)
-        or _DATA_DRIFT_METHOD_QUESTION.search(question)
-    ) and re.search(r"\bdata drift\b", question, re.I):
-        already_summarized_kl = any(
-            type(claim.get("passage_id")) is int
-            and 1 <= claim["passage_id"] <= len(hits)
-            and hits[claim["passage_id"] - 1]["reference"] == "zotero:RL7G284K"
-            and re.search(r"\bKL\b", claim.get("statement", ""), re.I)
-            for claim in claims
-        )
-        if not already_summarized_kl:
-            add(
-                lambda ref, title: ref.startswith("zotero:") and "which test is the best" in title,
-                lambda text: "kl is a good default test" in text.lower()
-                or "five popular statistical tests" in text.lower(),
-                "fact",
-                "La página web «Which test is the best?» considera KL una buena prueba por defecto para detectar drift en conjuntos de datos grandes.",
-            )
-        add(
-            lambda ref, title: ref.startswith("zotero:") and "what is data drift in ml" in title,
-            lambda text: "wasserstein distance" in text.lower()
-            and "jensen-shannon divergence" in text.lower()
-            and "population stability index" in text.lower(),
-            "fact",
-            "La guía web «What is data drift in ML?» describe Wasserstein, Jensen–Shannon y PSI como métricas para cuantificar data drift.",
-        )
-
-    if re.search(r"\b(?:bifet|gavalda|adwin)\b", question, re.I):
-        error_stream = bool(re.search(
-            r"\b(?:error|errores|etiquet|label|ground truth|0/1)\b", question, re.I,
-        ))
-        proposal_statement = (
-            "Alimentar ADWIN en secuencia con los errores 0/1 para que su ventana adaptativa detecte cambios; el callback debe conectarse a una implementación concreta."
-            if error_stream else
-            "Entregar a ADWIN cada observación de la secuencia para que su ventana adaptativa detecte cambios; el callback debe conectarse a una implementación concreta."
-        )
-
-        proposal_code = (
-            "def observar_error(prediccion, etiqueta, actualizar_adwin):\n"
-            "    # Requiere etiquetas observadas para calcular el error.\n"
-            "    error = int(prediccion != etiqueta)\n"
-            "    return actualizar_adwin(error)"
-            if error_stream else
-            "def observar_dato(observacion, actualizar_adwin):\n"
-            "    return actualizar_adwin(observacion)"
-        )
-        add(
-            lambda ref, title: ref.startswith("zotero:") and (
-                "adaptive parameter-free" in title or "adwin" in title
-            ),
-            lambda text: "adwin" in text and any(word in text for word in ("window", "subwindow", "change")),
-            "proposal" if code_request else "fact",
-            (
-                proposal_statement
-                if code_request else
-                "El artículo describe ADWIN como una ventana adaptativa que detecta cambios comparando subventanas."
-            ),
-            (
-                proposal_code
-                if code_request else None
-            ),
-        )
-        if re.search(r"\b(?:evaluaron|evaluó|experiment|evaluated|tested)\b", question, re.I):
-            add(
-                lambda ref, title: ref.startswith("zotero:") and "adaptive parameter-free" in title,
-                lambda text: "sea concepts" in text and "experiment" in text,
-                "fact",
-                "El artículo evaluó los árboles de Hoeffding adaptativos en conjuntos sintéticos, incluido SEA Concepts.",
-            )
-            add(
-                lambda ref, title: ref.startswith("zotero:") and "adaptive parameter-free" in title,
-                lambda text: "hat-adwin" in text and "hat-inc" in text and "hat-ewma" in text,
-                "fact",
-                "Compararon la variante HAT-ADWIN con HAT-INC y HAT-EWMA.",
-            )
-
-    if _TEMPORAL_SCALE_QUESTION.search(question):
-        add(
-            lambda ref, title: ref.startswith("zotero:") and "adaptive parameter-free" in title,
-            lambda text: bool(_TEMPORAL_NO_PRIOR_EVIDENCE.search(text)),
-            "fact",
-            "ADWIN no requiere conocer de antemano la escala temporal del cambio: no hace falta saber a qué velocidad ni con qué frecuencia cambiará el flujo.",
-        )
-
-    if re.search(r"\b(?:gama|survey)\b", question, re.I):
-        add(
-            lambda ref, title: ref.startswith("zotero:") and "survey" in title,
-            lambda text: "[0,1]" in text or "bounded" in text,
-            "fact",
-            "El survey indica que la secuencia de entrada debe estar acotada en [0,1]; no exige una distribución particular.",
-        )
-
-    if re.search(r"(?:\b80%|ochenta por ciento)", question, re.I) and re.search(r"\b(?:bifet|gavalda|adwin)\b", question, re.I):
-        add(
-            lambda ref, title: ref == "code:memoria.tex",
-            lambda text: "80" in text and "exactitud" in text or "0.8" in text,
-            "fact",
-            "La memoria informa un 80% de exactitud en el experimento sintético.",
-        )
-        add(
-            lambda ref, title: ref == "code:evaluacion.py",
-            lambda text: "return sum(" in text and "label" in text,
-            "inference",
-            "El código calcula la proporción de predicciones correctas; ese porcentaje de exactitud por sí solo no demuestra detección de drift.",
-        )
-
-    if re.search(r"\bsemilla\b", question, re.I):
-        add(
-            lambda ref, title: ref == "code:memoria.tex",
-            lambda text: "2718" in text or "semilla" in text,
-            "fact",
-            "La memoria del experimento también registra la semilla usada para ordenar los ejemplos.",
-        )
-
-    if (
-        re.search(r"\b(?:exactitud|accuracy|classifier|clasificador)\b", question, re.I)
-        and re.search(r"\b(?:pendiente|evaluation|evaluaci[oó]n)\b", question, re.I)
-    ):
-        add(
-            lambda ref, title: ref == "code:memoria.tex",
-            lambda text: "queda pendiente evaluar" in text and "conjunto independiente" in text,
-            "plan",
-            "Queda pendiente evaluar el clasificador con un conjunto independiente.",
-        )
-
-    if code_request and re.search(r"\b(?:error|errores|etiquet|label|ground truth|0/1)\b", question, re.I):
-        add(
-            lambda ref, title: ref.startswith("zotero:") and "concept drift detection strategies" in title,
-            lambda text: ("label" in text or "etiquet" in text or "ground truth" in text)
-            and ("0 or 1" in text or "correctness" in text or "error" in text or "performance" in text),
-            "fact",
-            "Para producir la secuencia 0/1 se requieren las etiquetas reales para contrastar cada predicción.",
-        )
-
-    file_match = re.search(r"(?:^|[/\\])([\w .-]+\.py)\b", question, re.I)
-    if code_request and file_match:
-        basename = file_match.group(1).casefold()
-        add(
-            lambda ref, title: ref.startswith("code:") and ref.rsplit(":", 1)[-1].casefold().endswith(basename),
-            lambda text: "def " in text or "predict" in text or "evalu" in text,
-            "proposal",
-            f"Integrar el detector en la función existente de `{file_match.group(1)}`, que es el punto de partida del cambio.",
-        )
-
-    if re.search(r"\b(?:concepts drifts|tres pasos|three steps)\b", question, re.I):
-        add(
-            lambda ref, title: ref.startswith("notes:") and "concepts drifts.md" in ref,
-            lambda text: "disimilitud" in text and ("contraste" in text or "estad" in text),
-            "fact",
-            "La nota ordena el marco en recogida y modelado, cálculo de disimilitud y contraste estadístico.",
-        )
-
-    return {**response, "claims": claims}
-
-
-def _targeted_only_answer(question: str, hits: list[dict], excerpts: list[list[str]]) -> dict:
-    response = _add_targeted_source_claims(question, hits, excerpts, {"claims": []})
-    return _validated_answer(hits, excerpts, response, question=question)
-
-
 def _named_metrics(text: str) -> set[str]:
     return {name for name, pattern in _METRIC_PATTERNS.items() if pattern.search(text)}
-
-
-def _supports_query_constraints(question: str, quote: str, title: str = "") -> bool:
-    """Keep explicit temporal-scale constraints from being replaced by topical overlap."""
-    if _TEMPORAL_SCALE_QUESTION.search(question):
-        if not _TEMPORAL_NO_PRIOR_EVIDENCE.search(quote):
-            return False
-    if _PAPER_DISCOVERY_QUESTION.search(question) and re.search(r"\bdata drift\b", question, re.I):
-        # A specific methods paragraph often says only "drift"; the paper title
-        # can establish the data-drift topic, while the cited excerpt establishes
-        # the method. Keep both checks so concept-drift-only papers do not pass.
-        if not re.search(r"\bdata drift\b", title, re.I):
-            return False
-        topic = re.search(
-            r"\b(?:data drift|input data (?:distribution|drift)|feature distribution|dataset shift|population drift)\b",
-            f"{title}\n{quote}", re.I,
-        )
-        method = re.search(r"\b(?:drift|distribution|test|metric|distance|detect|monitor)\w*\b", quote, re.I)
-        if not topic or not method:
-            return False
-    return True
 
 
 def _render_answer(verified: list[dict], evidence: list[dict]) -> dict:

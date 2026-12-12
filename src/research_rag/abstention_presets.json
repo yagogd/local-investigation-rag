@@ -1,0 +1,69 @@
+{
+  "model": {
+    "bias": 0.7729563413887623,
+    "weights": {
+      "max_rerank_score": 0.7475382822725072,
+      "max_dense_similarity": 0.3680986878343898,
+      "bm25_top_score": 0.38169299822632563,
+      "bm25_margin": 0.16809249778401247,
+      "channels_agreeing_top1": 0.5963336997420072,
+      "anchor_match_ratio": 0.1832018477508781
+    },
+    "scale": {
+      "max_rerank_score": {
+        "mean": 0.5026870967741933,
+        "std": 0.413729045462502
+      },
+      "max_dense_similarity": {
+        "mean": 0.5127569892473117,
+        "std": 0.22225091864432683
+      },
+      "bm25_top_score": {
+        "mean": 21.077241107526888,
+        "std": 13.374083485837089
+      },
+      "bm25_margin": {
+        "mean": 4.979753892473117,
+        "std": 6.612590950935716
+      },
+      "channels_agreeing_top1": {
+        "mean": 0.9247311827956989,
+        "std": 0.8326219648432661
+      },
+      "anchor_match_ratio": {
+        "mean": 0.9295698924731182,
+        "std": 0.2054241907897831
+      }
+    }
+  },
+  "presets": {
+    "strict": {
+      "threshold": 0.5105414994394393,
+      "fpr": 0.14285714285714285,
+      "answerable_recall": 0.9310344827586207
+    },
+    "balanced": {
+      "threshold": 0.5002474273392231,
+      "fpr": 0.2,
+      "answerable_recall": 0.9310344827586207
+    },
+    "lenient": {
+      "threshold": 0.4612100422266652,
+      "fpr": 0.2857142857142857,
+      "answerable_recall": 0.9310344827586207
+    }
+  },
+  "provenance": {
+    "datasets": [
+      "benchmarks/corpus-b/questions.json",
+      "benchmarks/corpus-b/questions-calibration.json"
+    ],
+    "evaluations": [
+      "benchmarks/calibration-data/b_rr.json",
+      "benchmarks/calibration-data/b_cal_rr.json"
+    ],
+    "n": 93,
+    "date": "2026-12-11",
+    "folds": 5
+  }
+}

@@ -1,0 +1,4 @@
+# Frozen label files: keep exact bytes on every platform so the sha256
+# recorded in README.md stays valid (no CRLF conversion).
+questions.json -text
+claims.json -text

@@ -1,0 +1,87 @@
+﻿<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Research RAG</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <span class="eyebrow">LOCAL RESEARCH ASSISTANT</span>
+        <h1>Research RAG</h1>
+      </div>
+      <div>
+        <label for="language" data-i="language">Language</label>
+        <select id="language">
+          <option value="en">English</option>
+          <option value="es">Español</option>
+        </select>
+        <button id="theme" data-i="theme">Light / dark</button>
+      </div>
+    </header>
+    <nav aria-label="Sections">
+      <button data-tab="ask" data-i="ask">Ask</button
+      ><button data-tab="search" data-i="search">Search</button
+      ><button data-tab="verify" data-i="verify">Verify a claim</button
+      ><button data-tab="library" data-i="library">Library</button
+      ><button data-tab="code" data-i="code">Code ↔ paper</button>
+    </nav>
+    <main>
+      <div id="status" aria-live="polite"></div>
+      <section id="query">
+        <h2 id="heading">Ask</h2>
+        <form id="form">
+          <label for="text" id="query-label">Question</label
+          ><textarea id="text" required rows="3"></textarea>
+          <div class="controls">
+            <label
+              ><span data-i="abstention">Abstention</span>
+              <select id="abstention">
+                <option>off</option>
+                <option>lenient</option>
+                <option>balanced</option>
+                <option>strict</option>
+                <option>custom</option>
+              </select></label
+            ><label id="deep-label"
+              ><input id="deep" type="checkbox" /> <span data-i="deep">Deep comparison</span></label
+            ><button type="submit" data-i="submit">Submit</button>
+          </div>
+        </form>
+        <div id="filters" hidden>
+          <label
+            ><span data-i="family">Source family</span>
+            <select id="family">
+              <option value="" data-i="all">All</option>
+              <option value="papers">Papers</option>
+              <option value="code">Code</option>
+              <option value="notes">Notes</option>
+            </select></label
+          >
+          <label
+            ><span data-i="year">Year</span> <input id="year" type="number" min="1000" max="9999"
+          /></label>
+        </div>
+        <div id="result" aria-live="polite"></div>
+      </section>
+      <section id="library" hidden>
+        <h2 data-i="library">Library</h2>
+        <button id="sync" data-i="sync">Sync library</button> <span id="job" role="status"></span>
+        <h3 data-i="digest">Last digest</h3>
+        <div id="digest"></div>
+        <h3 data-i="documents">Documents</h3>
+        <div id="documents"></div>
+      </section>
+      <section id="code" hidden>
+        <h2 data-i="code">Code ↔ paper</h2>
+        <label for="code-file" data-i="choose">Choose a code file</label>
+        <select id="code-file"></select>
+        <button id="link" data-i="findlinks">Find links</button>
+        <div id="links" aria-live="polite"></div>
+      </section>
+    </main>
+  </body>
+</html>

@@ -19,6 +19,8 @@ def test_config_roundtrip(tmp_path, monkeypatch):
         code_path=Path("C:/projects/tfg"),
         notes_path=Path("C:/vault"),
         workspace="tfg-ws",
+        context_window_words=310,
+        context_headers=False,
     )
     save_config(cfg)
     loaded = load_config()
@@ -27,6 +29,8 @@ def test_config_roundtrip(tmp_path, monkeypatch):
     assert loaded.notes_path == Path("C:/vault")
     assert loaded.workspace == "tfg-ws"
     assert loaded.max_file_size == 1_048_576
+    assert loaded.context_window_words == 310
+    assert loaded.context_headers is False
 
 
 def test_secrets_roundtrip(tmp_path, monkeypatch):

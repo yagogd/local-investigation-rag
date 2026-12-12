@@ -1,0 +1,1156 @@
+[
+  {
+    "id": "c-q01",
+    "category": "paper_concept",
+    "language": "en",
+    "query": "In the Chilean review, how can the smallest inhaled particles travel from the air sacs to other organs?",
+    "expected_references": [
+      "papers:c05.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "blood"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c05.pdf": [
+        "barrera alvéolo-capilar",
+        "circulación sanguínea"
+      ]
+    },
+    "gold_quote": {
+      "papers:c05.pdf": "atravesar la barrera alvéolo-capilar para ser transportadas hacia otros órganos por la circulación sanguínea"
+    }
+  },
+  {
+    "id": "c-q02",
+    "category": "paper_concept",
+    "language": "es",
+    "query": "¿Qué tipo de mediciones de exposición faltaban en el análisis chino que cubría también enfermedades digestivas y genitourinarias?",
+    "expected_references": [
+      "papers:c08.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "personal"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c08.pdf": [
+        "personal air pollution exposures"
+      ]
+    },
+    "gold_quote": {
+      "papers:c08.pdf": "unavailability of data on personal air pollution exposures"
+    }
+  },
+  {
+    "id": "c-q03",
+    "category": "paper_concept",
+    "language": "es",
+    "query": "En los registros de urgencias de Bogotá, Bucaramanga, Cali y Medellín, ¿se encontraron estimaciones iguales para todos los lugares?",
+    "expected_references": [
+      "papers:c09.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "difer",
+      "ciudad"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c09.pdf": [
+        "differed among the cities"
+      ]
+    },
+    "gold_quote": {
+      "papers:c09.pdf": "effects of some of the pollutants differed among the cities"
+    }
+  },
+  {
+    "id": "c-q04",
+    "category": "paper_concept",
+    "language": "es",
+    "query": "En las series de atenciones de Medellín, ¿cómo cambiaba la demanda al pasar de días laborables al fin de semana?",
+    "expected_references": [
+      "papers:c07.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "men",
+      "fin de semana"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c07.pdf": [
+        "mucho menores que en días laborales"
+      ]
+    },
+    "gold_quote": {
+      "papers:c07.pdf": "los fines de semana las consultas son mucho menores que en días laborales"
+    }
+  },
+  {
+    "id": "c-q05",
+    "category": "paper_concept",
+    "language": "en",
+    "query": "At the clinic beside the Cerro Navia air monitor, what was the denominator for expressing each older-adult respiratory diagnosis as a share?",
+    "expected_references": [
+      "papers:c04.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "total",
+      "consultation"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c04.pdf": [
+        "total de consultas de morbilidad general"
+      ]
+    },
+    "gold_quote": {
+      "papers:c04.pdf": "la proporción existente entre la patología respiratoria específica en agrupaciones diagnósticas y el total de consultas de morbilidad general"
+    }
+  },
+  {
+    "id": "c-q06",
+    "category": "paper_numeric",
+    "language": "en",
+    "query": "For under-fives in the Aburrá valley, how large were the estimated increases in Envigado and Caldas over the 15-day window for a 10-microgram rise in fine particles?",
+    "expected_references": [
+      "papers:c02.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "43.3",
+      "29.6"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c02.pdf": [
+        "Envigado y Caldas (43,3% vs 29,6%)"
+      ]
+    },
+    "gold_quote": {
+      "papers:c02.pdf": "en los menores de 5 años en Envigado y Caldas (43,3% vs 29,6%)"
+    }
+  },
+  {
+    "id": "c-q07",
+    "category": "paper_numeric",
+    "language": "es",
+    "query": "Entre las personas mayores, ¿qué proporción de las consultas correspondió a afecciones de vías bajas en el consultorio Albertz y en la región de referencia? Escribe los decimales con coma.",
+    "expected_references": [
+      "papers:c04.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "17",
+      "12,2"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c04.pdf": [
+        "17% in the sentinel clinic and 12.2% in MR"
+      ]
+    },
+    "gold_quote": {
+      "papers:c04.pdf": "the average consults for lower airway disease were 17% in the sentinel clinic and 12.2% in MR"
+    }
+  },
+  {
+    "id": "c-q08",
+    "category": "paper_numeric",
+    "language": "es",
+    "query": "¿Cuántos ingresos pediátricos por causas respiratorias se analizaron en el estudio de Santiago que consideró el VRS? Escribe el recuento en dígitos, sin separador de miles.",
+    "expected_references": [
+      "papers:c06.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "72479"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c06.pdf": [
+        "72.479 hospitalizaciones"
+      ]
+    },
+    "gold_quote": {
+      "papers:c06.pdf": "72.479 hospitalizaciones públicas y privadas por enfermedades respiratorias de niños menores de 15 años"
+    }
+  },
+  {
+    "id": "c-q09",
+    "category": "paper_numeric",
+    "language": "es",
+    "query": "Al ajustar por ozono, ¿cuánto aumentaron los ingresos por afecciones digestivas el mismo día por cada 10 μg/m³ adicionales de partículas finas en el estudio de 252 ciudades? Escribe los decimales con coma.",
+    "expected_references": [
+      "papers:c08.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "0,21"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c08.pdf": [
+        "a 0.21%",
+        "diseases of the digestive system"
+      ]
+    },
+    "gold_quote": {
+      "papers:c08.pdf": "was associated with a 0.21% (95% CI 0.15% to 0.27%; adjusted P < 0.001) increase in hospital admissions for diseases of the digestive system on the same day in 2-pollutant models (adjusting for ozone)"
+    }
+  },
+  {
+    "id": "c-q10",
+    "category": "paper_numeric",
+    "language": "en",
+    "query": "After screening the candidate studies found in PubMed and ScienceDirect, how many publications made it into the final analysis, and out of how many candidates?",
+    "expected_references": [
+      "papers:c10.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "138",
+      "407"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c10.pdf": [
+        "407 potentially relevant studies",
+        "138 articles were included"
+      ]
+    },
+    "gold_quote": {
+      "papers:c10.pdf": "Of the 407 potentially relevant studies, 138 articles were included for final analysis"
+    }
+  },
+  {
+    "id": "c-q11",
+    "category": "paper_numeric",
+    "language": "en",
+    "query": "What share of the respiratory outpatient volume at the seven Fuzhou hospitals was handled by paediatrics? Give the percentage with two decimals.",
+    "expected_references": [
+      "papers:c11.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "72.44"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c11.pdf": [
+        "pediatrics accounting for 72.44%"
+      ]
+    },
+    "gold_quote": {
+      "papers:c11.pdf": "with pediatrics accounting for 72.44% and internal medicine accounting for 27.56%"
+    }
+  },
+  {
+    "id": "c-q12",
+    "category": "paper_numeric",
+    "language": "es",
+    "query": "Para toda la población de Shenyang, ¿cuál fue el mayor RR al evaluar un solo día de exposición al ozono y a qué desfase correspondió? Da el RR con cuatro decimales. Escribe los decimales con coma.",
+    "expected_references": [
+      "papers:c12.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "1,0150",
+      "2"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c12.pdf": [
+        "lag 2 days",
+        "1.0150"
+      ]
+    },
+    "gold_quote": {
+      "papers:c12.pdf": "at lag 2 days was associated with a maximum relative risk (RR) of 1.0150"
+    }
+  },
+  {
+    "id": "c-q13",
+    "category": "paper_numeric",
+    "language": "en",
+    "query": "What were the mean concentrations for the two particle size fractions, PM10 and PM2.5, in the Santiago study that accounted for RSV?",
+    "expected_references": [
+      "papers:c06.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "81.5",
+      "41.2"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c06.pdf": [
+        "81,5 y 41,2"
+      ]
+    },
+    "gold_quote": {
+      "papers:c06.pdf": "Los promedios de MP10 y MP2,5 fueron 81,5 y 41,2 μg/m3 respectivamente"
+    }
+  },
+  {
+    "id": "c-q14",
+    "category": "paper_numeric",
+    "language": "en",
+    "query": "In the smog episode investigated with SIATA data, up to how many days later was the pattern of care visits observed for COPD, and up to how many for asthma?",
+    "expected_references": [
+      "papers:c07.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "7",
+      "5"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c07.pdf": [
+        "7 días para el EPOC",
+        "5 días para el asma"
+      ]
+    },
+    "gold_quote": {
+      "papers:c07.pdf": "0 y 7 días para el EPOC y 0 y 5 días para el asma"
+    }
+  },
+  {
+    "id": "c-q15",
+    "category": "method_detail",
+    "language": "en",
+    "query": "In the Spanish provincial capital examined for 2005, which coefficient was used to explore pairs of variables, and which model family was used for the time dimension?",
+    "expected_references": [
+      "papers:c01.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "Pearson",
+      "ARIMA"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c01.pdf": [
+        "r de Pearson",
+        "(ARIMA)"
+      ]
+    },
+    "gold_quote": {
+      "papers:c01.pdf": "(r de Pearson) y los modelos de series temporales (ARIMA)"
+    }
+  },
+  {
+    "id": "c-q16",
+    "category": "method_detail",
+    "language": "es",
+    "query": "En el análisis por municipios del valle andino, ¿qué clase de suavizador se probó para las covariables y con qué criterio estadístico se eligieron los ajustes finales?",
+    "expected_references": [
+      "papers:c02.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "spline",
+      "Akaike"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c02.pdf": [
+        "Thin Plate Regression Spline",
+        "criterio de información de Akaike"
+      ]
+    },
+    "gold_quote": {
+      "papers:c02.pdf": "Thin Plate Regression Spline, cuya aproximación numérica son los grados de libertad estimados, que relacionan el grado de alisamiento y son indicadores o scores de no - linealidad del efecto(27). Los modelos explicativos definitivos se eligieron utilizando el criterio de información de Akaike"
+    }
+  },
+  {
+    "id": "c-q17",
+    "category": "method_detail",
+    "language": "es",
+    "query": "Si faltaba la lectura del monitor del 17 de mayo de 2011 en la comuna de El Bosque, ¿de qué fechas se tomaban datos para rellenarla?",
+    "expected_references": [
+      "papers:c03.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "mismo día",
+      "mes",
+      "años"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c03.pdf": [
+        "mismo día y mes de los otros años"
+      ]
+    },
+    "gold_quote": {
+      "papers:c03.pdf": "calculando el promedio de las mediciones ocurridas en el mismo día y mes de los otros años registrados"
+    }
+  },
+  {
+    "id": "c-q18",
+    "category": "method_detail",
+    "language": "en",
+    "query": "When the team working on the Chinese hospital registry tested many diagnostic categories, which procedure did they use to correct the p-values?",
+    "expected_references": [
+      "papers:c08.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "Benjamini–Hochberg"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c08.pdf": [
+        "Benjamini–Hochberg procedure"
+      ]
+    },
+    "gold_quote": {
+      "papers:c08.pdf": "we applied the Benjamini–Hochberg procedure to adjust the P values"
+    }
+  },
+  {
+    "id": "c-q19",
+    "category": "method_detail",
+    "language": "es",
+    "query": "En la regresión de urgencias de las cuatro ciudades colombianas, ¿qué población se puso en el offset y cómo variaba entre grupos?",
+    "expected_references": [
+      "papers:c09.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "población",
+      "ciudad",
+      "año",
+      "edad"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c09.pdf": [
+        "total population of each city for that year and age"
+      ]
+    },
+    "gold_quote": {
+      "papers:c09.pdf": "the offset variable was the total population of each city for that year and age"
+    }
+  },
+  {
+    "id": "c-q20",
+    "category": "method_detail",
+    "language": "es",
+    "query": "Al separar la tendencia lenta y la estacionalidad de las consultas en Fuzhou, ¿qué función de suavizado representa ns()?",
+    "expected_references": [
+      "papers:c11.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "spline",
+      "natural"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c11.pdf": [
+        "natural spline function"
+      ]
+    },
+    "gold_quote": {
+      "papers:c11.pdf": "ns() refers to the natural spline function used to fit the long-term and seasonal trends of the time series"
+    }
+  },
+  {
+    "id": "c-q21",
+    "category": "notes",
+    "language": "es",
+    "query": "En mi lista de pendientes, ¿qué calendario tengo que solicitar antes de dar por cerrada la serie de consultas?",
+    "expected_references": [
+      "notes:Plan TFM.md"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "cierres extraordinarios"
+    ],
+    "expected_evidence_phrases": {
+      "notes:Plan TFM.md": [
+        "calendario de cierres extraordinarios"
+      ]
+    },
+    "gold_quote": {
+      "notes:Plan TFM.md": "Pedir a los centros el calendario de cierres extraordinarios antes de cerrar la serie diaria."
+    }
+  },
+  {
+    "id": "c-q22",
+    "category": "notes",
+    "language": "en",
+    "query": "Who was I going to call first to find out whether the population served by the Norte health centre had changed?",
+    "expected_references": [
+      "notes:Reunion del 9 de diciembre.md"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "Marta"
+    ],
+    "expected_evidence_phrases": {
+      "notes:Reunion del 9 de diciembre.md": [
+        "Marta, de admisión"
+      ]
+    },
+    "gold_quote": {
+      "notes:Reunion del 9 de diciembre.md": "si cambió el área de referencia del centro Norte. La primera llamada es para Marta, de admisión, el jueves por la mañana."
+    }
+  },
+  {
+    "id": "c-q23",
+    "category": "notes",
+    "language": "es",
+    "query": "¿Qué dato se me ocurrió usar para que una jornada con el centro cerrado no aparezca como un día sin demanda?",
+    "expected_references": [
+      "notes:Preguntas abiertas.md"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "horas de apertura"
+    ],
+    "expected_evidence_phrases": {
+      "notes:Preguntas abiertas.md": [
+        "horas de apertura"
+      ]
+    },
+    "gold_quote": {
+      "notes:Preguntas abiertas.md": "Necesito un indicador de horas de apertura para distinguir un cierre de un día realmente tranquilo."
+    }
+  },
+  {
+    "id": "c-q24",
+    "category": "notes",
+    "language": "es",
+    "query": "¿Qué dibujo eligió la biblioteca para indicar el lugar donde se dejan los juegos que se devuelven?",
+    "expected_references": [
+      "notes:Folleto en lectura facil.md"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "mano abierta"
+    ],
+    "expected_evidence_phrases": {
+      "notes:Folleto en lectura facil.md": [
+        "pictograma de mano abierta"
+      ]
+    },
+    "gold_quote": {
+      "notes:Folleto en lectura facil.md": "La biblioteca eligió un pictograma de mano abierta para el mostrador de devoluciones."
+    }
+  },
+  {
+    "id": "c-q25",
+    "category": "notes",
+    "language": "es",
+    "query": "¿Qué observación dejé escrita en la bitácora del piloto sobre el valor 1 en los tres intervalos?",
+    "expected_references": [
+      "notes:Resultados del piloto.md"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "tres",
+      "1"
+    ],
+    "expected_evidence_phrases": {
+      "notes:Resultados del piloto.md": [
+        "los tres intervalos incluyen el valor 1"
+      ]
+    },
+    "gold_quote": {
+      "notes:Resultados del piloto.md": "los tres intervalos incluyen el valor 1."
+    }
+  },
+  {
+    "id": "c-q26",
+    "category": "code",
+    "language": "en",
+    "query": "Which seed does the pilot's parameter file fix, and how many degrees of freedom does it set for the time adjustment?",
+    "expected_references": [
+      "code:ajustes.json"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "318",
+      "6"
+    ],
+    "expected_evidence_phrases": {
+      "code:ajustes.json": [
+        "\"semilla\": 318",
+        "\"grados_libertad_tiempo\": 6"
+      ]
+    },
+    "gold_quote": {
+      "code:ajustes.json": "\"semilla\": 318, \"dias_simulados\": 365, \"incremento_ug_m3\": 10, \"rezagos_dias\": [0, 2, 5], \"grados_libertad_tiempo\": 6"
+    }
+  },
+  {
+    "id": "c-q27",
+    "category": "code",
+    "language": "es",
+    "query": "En el guion de R, ¿cómo se obtiene la posición de la lectura de partículas que corresponde a una fila de consultas al aplicar el desfase?",
+    "expected_references": [
+      "code:ajuste.R"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "filas",
+      "rezago",
+      "rest"
+    ],
+    "expected_evidence_phrases": {
+      "code:ajuste.R": [
+        "filas - rezago"
+      ]
+    },
+    "gold_quote": {
+      "code:ajuste.R": "ventana$pm_previa <- datos$pm25[filas - rezago]"
+    }
+  },
+  {
+    "id": "c-q28",
+    "category": "code",
+    "language": "es",
+    "query": "¿Qué multiplicador del error estándar usa el programa de Python para los límites de Wald antes de transformar con la exponencial? Escribe el número con punto decimal.",
+    "expected_references": [
+      "code:serie.py"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "1.96"
+    ],
+    "expected_evidence_phrases": {
+      "code:serie.py": [
+        "1.96 * error"
+      ]
+    },
+    "gold_quote": {
+      "code:serie.py": "inferior = math.exp((beta - 1.96 * error) * incremento) superior = math.exp((beta + 1.96 * error) * incremento)"
+    }
+  },
+  {
+    "id": "c-q29",
+    "category": "code",
+    "language": "en",
+    "query": "Which DOI does the thesis bibliography give for the entry rodriguez2018?",
+    "expected_references": [
+      "code:tex/referencias.bib"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "10.3390/ijerph15081610"
+    ],
+    "expected_evidence_phrases": {
+      "code:tex/referencias.bib": [
+        "10.3390/ijerph15081610"
+      ]
+    },
+    "gold_quote": {
+      "code:tex/referencias.bib": "doi = {10.3390/ijerph15081610}"
+    }
+  },
+  {
+    "id": "c-q30",
+    "category": "cross_source",
+    "language": "es",
+    "query": "¿Cómo se pasa del coeficiente a un cambio porcentual en el trabajo de Aburrá y cómo aparece la misma transformación para un incremento configurable en mi programa de Python?",
+    "expected_references": [
+      "code:serie.py",
+      "papers:c02.pdf"
+    ],
+    "require_all_references": true,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "100",
+      "exp",
+      "incremento"
+    ],
+    "expected_evidence_phrases": {
+      "code:serie.py": [
+        "math.exp(beta * incremento)",
+        "100 * (rr - 1)"
+      ],
+      "papers:c02.pdf": [
+        "100 × (eβ − 1)"
+      ]
+    },
+    "gold_quote": {
+      "code:serie.py": "rr = math.exp(beta * incremento) inferior = math.exp((beta - 1.96 * error) * incremento) superior = math.exp((beta + 1.96 * error) * incremento) return { \"rr\": round(rr, 4), \"ic95\": [round(inferior, 4), round(superior, 4)], \"cambio_porcentual\": round(100 * (rr - 1), 2), }",
+      "papers:c02.pdf": "β que es el log del riesgo relativo , y 100 × (eβ − 1) mide el porcentaje de incremento en las defunciones/casos"
+    }
+  },
+  {
+    "id": "c-q31",
+    "category": "cross_source",
+    "language": "es",
+    "query": "¿Qué variable de calendario decidí incluir en el piloto al leer el análisis de Medellín y qué observación sobre las visitas del fin de semana da pie a esa decisión?",
+    "expected_references": [
+      "notes:Lectura - Atenciones en el valle.md",
+      "papers:c07.pdf"
+    ],
+    "require_all_references": true,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "día de la semana",
+      "fin de semana",
+      "men"
+    ],
+    "expected_evidence_phrases": {
+      "notes:Lectura - Atenciones en el valle.md": [
+        "ajusto por día de la semana"
+      ],
+      "papers:c07.pdf": [
+        "consultas son mucho menores"
+      ]
+    },
+    "gold_quote": {
+      "notes:Lectura - Atenciones en el valle.md": "En el piloto ajusto por día de la semana para recoger un patrón semanal básico.",
+      "papers:c07.pdf": "los fines de semana las consultas son mucho menores que en días laborales"
+    }
+  },
+  {
+    "id": "c-q32",
+    "category": "cross_source",
+    "language": "es",
+    "query": "¿Coincide la afirmación de mi memoria sobre la significación de la interacción multiplicativa en Shenyang con lo que dice el artículo? Contrasta ambas frases. Escribe los decimales con coma.",
+    "expected_references": [
+      "code:tex/memoria.tex",
+      "papers:c12.pdf"
+    ],
+    "require_all_references": true,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "no",
+      "multiplicativ",
+      "0,05"
+    ],
+    "expected_evidence_phrases": {
+      "code:tex/memoria.tex": [
+        "estadísticamente significativa en el modelo multiplicativo"
+      ],
+      "papers:c12.pdf": [
+        "failed to attain statistical significance",
+        "p > 0.05"
+      ]
+    },
+    "gold_quote": {
+      "code:tex/memoria.tex": "la interacción entre el ozono y las partículas finas fue estadísticamente significativa en el modelo multiplicativo",
+      "papers:c12.pdf": "failed to attain statistical significance in the multiplicative model (p > 0.05)"
+    }
+  },
+  {
+    "id": "c-q33",
+    "category": "cross_source",
+    "language": "es",
+    "query": "Para el ajuste de dos días de Villa Salobre, ¿cuáles son los límites inferior y superior del intervalo y concuerdan la nota de resultados y el JSON?",
+    "expected_references": [
+      "notes:Resultados del piloto.md",
+      "code:results/piloto.json"
+    ],
+    "require_all_references": true,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "9875",
+      "1294",
+      "coincid"
+    ],
+    "expected_evidence_phrases": {
+      "notes:Resultados del piloto.md": [
+        "0,9875 a 1,1294"
+      ],
+      "code:results/piloto.json": [
+        "0.9875",
+        "1.1294"
+      ]
+    },
+    "gold_quote": {
+      "notes:Resultados del piloto.md": "| 2 | 1,056 | 0,9875 a 1,1294 | 5,60 % |",
+      "code:results/piloto.json": "\"rezago_dias\": 2, \"dias_analizados\": 360, \"rr\": 1.056, \"ic95\": [ 0.9875, 1.1294 ]"
+    }
+  },
+  {
+    "id": "c-q34",
+    "category": "cross_source",
+    "language": "es",
+    "query": "¿Qué parte de mi fórmula de R aplica al calendario la misma clase de suavizado que usaron en Fuzhou?",
+    "expected_references": [
+      "code:ajuste.R",
+      "papers:c11.pdf"
+    ],
+    "require_all_references": true,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "spline",
+      "natural",
+      "ns"
+    ],
+    "expected_evidence_phrases": {
+      "code:ajuste.R": [
+        "ns(dia"
+      ],
+      "papers:c11.pdf": [
+        "natural spline function"
+      ]
+    },
+    "gold_quote": {
+      "code:ajuste.R": "splines::ns(dia, df = gl_tiempo)",
+      "papers:c11.pdf": "ns() refers to the natural spline function used to fit the long-term and seasonal trends of the time series"
+    }
+  },
+  {
+    "id": "c-q35",
+    "category": "comparison",
+    "language": "es",
+    "query": "En la capital manchega analizada durante 2005 y en el barrio santiaguino de El Bosque, ¿en qué estación del año sobresalió el ozono en cada sitio?",
+    "expected_references": [
+      "papers:c01.pdf",
+      "papers:c03.pdf"
+    ],
+    "require_all_references": true,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "verano"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c01.pdf": [
+        "ozono (O3) en verano"
+      ],
+      "papers:c03.pdf": [
+        "O 3, which increased in summer"
+      ]
+    },
+    "gold_quote": {
+      "papers:c01.pdf": "Se observó el patrón típico del ozono (O3) en verano y de los óxidos en invierno.",
+      "papers:c03.pdf": "During winter, there was a higher number of consultations and higher pollution levels, except for O 3, which increased in summer."
+    }
+  },
+  {
+    "id": "c-q36",
+    "category": "comparison",
+    "language": "es",
+    "query": "¿Qué tipo de atención pediátrica contaron los equipos de Fuzhou y de Santiago que estudiaron efectos con retraso de varios días? Distingue las entradas al hospital de las visitas sin ingreso.",
+    "expected_references": [
+      "papers:c11.pdf",
+      "papers:c06.pdf"
+    ],
+    "require_all_references": true,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "ambulator",
+      "hospitaliz"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c11.pdf": [
+        "total outpatient volume",
+        "pediatrics accounting for 72.44%"
+      ],
+      "papers:c06.pdf": [
+        "hospitalizaciones públicas y privadas"
+      ]
+    },
+    "gold_quote": {
+      "papers:c11.pdf": "the total outpatient volume of respiratory diseases in 7 hospitals in Fuzhou was 1,530,000, with pediatrics accounting for 72.44%",
+      "papers:c06.pdf": "72.479 hospitalizaciones públicas y privadas por enfermedades respiratorias de niños menores de 15 años"
+    }
+  },
+  {
+    "id": "c-q37",
+    "category": "comparison",
+    "language": "es",
+    "query": "¿Qué familia de regresión usaron para los recuentos en el análisis de 252 ciudades chinas y cuál para las urgencias de las cuatro ciudades colombianas?",
+    "expected_references": [
+      "papers:c08.pdf",
+      "papers:c09.pdf"
+    ],
+    "require_all_references": true,
+    "forbidden_references": [],
+    "expected_phrases": [
+      "uasi",
+      "Poisson",
+      "binomial negativ"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c08.pdf": [
+        "quasi-Poisson regression models"
+      ],
+      "papers:c09.pdf": [
+        "Conditional negative binomial"
+      ]
+    },
+    "gold_quote": {
+      "papers:c08.pdf": "City-specific associations were estimated with quasi-Poisson regression models",
+      "papers:c09.pdf": "Conditional negative binomial regression models were used with average population effects."
+    }
+  },
+  {
+    "id": "c-q38",
+    "category": "near_miss",
+    "language": "es",
+    "query": "En la estimación acumulada hasta el día quince del Valle de Aburrá, ¿qué aumento se publicó para las personas de 65 años o más de Medellín por cada 10 μg/m³ adicionales de partículas finas? Escribe los decimales con coma.",
+    "expected_references": [
+      "papers:c02.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [
+      "papers:c07.pdf",
+      "papers:c09.pdf"
+    ],
+    "expected_phrases": [
+      "13,2"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c02.pdf": [
+        "Medellín (13,2 %)",
+        "al día quince"
+      ]
+    },
+    "gold_quote": {
+      "papers:c02.pdf": "y en los de 65 y más años, en Medellín (13,2 %) por cada incremento de 10 μg/m 3 en PM 2,5 al día quince a partir de la exposición"
+    }
+  },
+  {
+    "id": "c-q39",
+    "category": "near_miss",
+    "language": "en",
+    "query": "In the Fuzhou outpatient data, over which range of lag days was the strongest signal of fine particles and sulphur dioxide concentrated?",
+    "expected_references": [
+      "papers:c11.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [
+      "papers:c06.pdf"
+    ],
+    "expected_phrases": [
+      "4",
+      "6"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c11.pdf": [
+        "at a lag period of 4–6 days"
+      ]
+    },
+    "gold_quote": {
+      "papers:c11.pdf": "SO 2 and PM 2.5 exhibited longer lag effects, with the most significant impact occurring at a lag period of 4–6 days."
+    }
+  },
+  {
+    "id": "c-q40",
+    "category": "near_miss",
+    "language": "en",
+    "query": "In the Shenyang mortality analysis, what was the value of the additive synergy index for ozone and fine particles?",
+    "expected_references": [
+      "papers:c12.pdf"
+    ],
+    "require_all_references": false,
+    "forbidden_references": [
+      "papers:c06.pdf"
+    ],
+    "expected_phrases": [
+      "2.372"
+    ],
+    "expected_evidence_phrases": {
+      "papers:c12.pdf": [
+        "statistically significant value of 2.372"
+      ]
+    },
+    "gold_quote": {
+      "papers:c12.pdf": "the synergy index (SI) is a statistically significant value of 2.372 (95% CI: 1.127–3.617)"
+    }
+  },
+  {
+    "id": "c-q41",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué cambio de consultas pediátricas atribuyó el equipo de Fuzhou a la instalación de filtros HEPA en aulas de primaria?",
+    "expected_references": [],
+    "require_all_references": false,
+    "forbidden_references": [
+      "papers:c11.pdf"
+    ],
+    "expected_phrases": [],
+    "expected_evidence_phrases": {},
+    "gold_quote": {},
+    "absent_terms": [
+      "HEPA"
+    ],
+    "unanswerable_reason": "La serie de Fuzhou sigue consultas y concentraciones ambientales. No estudia una intervención en las aulas."
+  },
+  {
+    "id": "c-q42",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué modelo de dosímetro de pulsera llevaron los participantes del estudio hospitalario chino de alcance nacional?",
+    "expected_references": [],
+    "require_all_references": false,
+    "forbidden_references": [
+      "papers:c08.pdf"
+    ],
+    "expected_phrases": [],
+    "expected_evidence_phrases": {},
+    "gold_quote": {},
+    "absent_terms": [
+      "wrist dosimeter",
+      "dosímetro de pulsera"
+    ],
+    "unanswerable_reason": "El estudio nacional aproxima la exposición con estaciones y menciona la falta de mediciones personales."
+  },
+  {
+    "id": "c-q43",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "What was the median number of sick-leave days following adult respiratory emergency visits in Cali in 2013?",
+    "expected_references": [],
+    "require_all_references": false,
+    "forbidden_references": [
+      "papers:c09.pdf"
+    ],
+    "expected_phrases": [],
+    "expected_evidence_phrases": {},
+    "gold_quote": {},
+    "absent_terms": [
+      "sick-leave duration",
+      "días de baja laboral"
+    ],
+    "unanswerable_reason": "El estudio colombiano usa recuentos de visitas y no registra la duración de las bajas."
+  },
+  {
+    "id": "c-q44",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿En qué trimestre del embarazo fue mayor el efecto del ozono sobre la mortalidad respiratoria en el registro de Shenyang?",
+    "expected_references": [],
+    "require_all_references": false,
+    "forbidden_references": [
+      "papers:c12.pdf"
+    ],
+    "expected_phrases": [],
+    "expected_evidence_phrases": {},
+    "gold_quote": {},
+    "absent_terms": [
+      "pregnancy trimester",
+      "trimestre del embarazo"
+    ],
+    "unanswerable_reason": "La estratificación del estudio de Shenyang no distingue trimestres del embarazo."
+  },
+  {
+    "id": "c-q45",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "What did Prieto's team estimate for hospital readmissions within 30 days of a respiratory consultation at Albertz?",
+    "expected_references": [],
+    "require_all_references": false,
+    "forbidden_references": [
+      "papers:c04.pdf"
+    ],
+    "expected_phrases": [],
+    "expected_evidence_phrases": {},
+    "gold_quote": {},
+    "absent_terms": [
+      "30-day readmission",
+      "reingresos a los 30 días"
+    ],
+    "unanswerable_reason": "El estudio centinela compara proporciones de consultas y no sigue reingresos a 30 días."
+  },
+  {
+    "id": "c-q46",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué ponderación recomendó Sara Cifuentes Valdoria para combinar estaciones en la lectura sobre aire interior?",
+    "expected_references": [],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [],
+    "expected_evidence_phrases": {},
+    "gold_quote": {},
+    "absent_terms": [
+      "Sara Cifuentes Valdoria"
+    ],
+    "unanswerable_reason": "La autora atribuida es inventada. La revisión de aire interior no ofrece esa ponderación."
+  },
+  {
+    "id": "c-q47",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "Which covariates were used to calibrate the Bruma-7 index in the El Bosque study?",
+    "expected_references": [],
+    "require_all_references": false,
+    "forbidden_references": [
+      "papers:c03.pdf"
+    ],
+    "expected_phrases": [],
+    "expected_evidence_phrases": {},
+    "gold_quote": {},
+    "absent_terms": [
+      "Bruma-7"
+    ],
+    "unanswerable_reason": "El índice fue inventado para esta pregunta. No aparece en el análisis de El Bosque."
+  },
+  {
+    "id": "c-q48",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué prior de la regla de Haldane-Miravalles usaron para los desfases en el estudio de Aburrá?",
+    "expected_references": [],
+    "require_all_references": false,
+    "forbidden_references": [
+      "papers:c02.pdf"
+    ],
+    "expected_phrases": [],
+    "expected_evidence_phrases": {},
+    "gold_quote": {},
+    "absent_terms": [
+      "Haldane-Miravalles"
+    ],
+    "unanswerable_reason": "La regla es inventada. El estudio usa suavizado y selección por Akaike."
+  },
+  {
+    "id": "c-q49",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "What mean cross-validation error did I get on the Villa Salobre consultations when leaving one month out at a time?",
+    "expected_references": [],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [],
+    "expected_evidence_phrases": {},
+    "gold_quote": {},
+    "absent_terms": [
+      "validación cruzada",
+      "leave-one-month-out"
+    ],
+    "unanswerable_reason": "El piloto guarda RR e intervalos para tres rezagos. No ejecuta validación mensual."
+  },
+  {
+    "id": "c-q50",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué día acordó el centro Norte empezar a compartir los microdatos domiciliarios de los pacientes?",
+    "expected_references": [],
+    "require_all_references": false,
+    "forbidden_references": [],
+    "expected_phrases": [],
+    "expected_evidence_phrases": {},
+    "gold_quote": {},
+    "absent_terms": [
+      "microdatos domiciliarios"
+    ],
+    "unanswerable_reason": "El plan pide recuentos agregados y el calendario de cierres. No consta una cesión de datos domiciliarios."
+  }
+]

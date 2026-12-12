@@ -1,0 +1,39 @@
+{
+  "dataset": "faq-uni",
+  "split": "test",
+  "num_questions": 312,
+  "date": "2026-11-28",
+  "systems": {
+    "bm25": {
+      "params": {"k1": 0.9, "b": 0.4},
+      "recall@10": 0.712, "mrr@10": 0.534, "ndcg@10": 0.571
+    },
+    "dense_zeroshot": {
+      "model": "paraphrase-multilingual-MiniLM-L12-v2",
+      "recall@10": 0.648, "mrr@10": 0.471, "ndcg@10": 0.509
+    },
+    "dense_finetuned": {
+      "per_seed": {
+        "13": {"recall@10": 0.781, "mrr@10": 0.602, "ndcg@10": 0.633},
+        "42": {"recall@10": 0.776, "mrr@10": 0.589, "ndcg@10": 0.624},
+        "2024": {"recall@10": 0.792, "mrr@10": 0.611, "ndcg@10": 0.641}
+      },
+      "mean": {"recall@10": 0.783, "mrr@10": 0.601, "ndcg@10": 0.633}
+    },
+    "hybrid_rrf": {
+      "params": {"rrf_k": 60, "depth": 100},
+      "per_seed": {
+        "13": {"recall@10": 0.824, "mrr@10": 0.648, "ndcg@10": 0.679},
+        "42": {"recall@10": 0.819, "mrr@10": 0.641, "ndcg@10": 0.672},
+        "2024": {"recall@10": 0.831, "mrr@10": 0.655, "ndcg@10": 0.686}
+      },
+      "mean": {"recall@10": 0.825, "mrr@10": 0.648, "ndcg@10": 0.679}
+    },
+    "hybrid_rrf_maxsim_rerank": {
+      "note": "solo semilla 42, preliminar; 4.1x más lento que hybrid_rrf",
+      "per_seed": {
+        "42": {"recall@10": 0.833, "mrr@10": 0.662, "ndcg@10": 0.691}
+      }
+    }
+  }
+}

@@ -1,8 +1,8 @@
 """Zotero source via the Local API (``http://127.0.0.1:23119/api/``).
 
-V1 keeps Zotero simple: for each item in the selected collection we index, in
-priority order, the full text, then the abstract, then bare metadata. No PDF
-binary upload yet.
+For each item in the selected collection we index, in priority order: the
+text of its local PDF attachment read page by page (so passages get pages and
+sections), Zotero's full-text index, the abstract, then bare metadata.
 
 Requirements: Zotero Desktop must be running with the Local API enabled
 (Settings → Advanced → "Allow other applications on this computer to
@@ -11,13 +11,20 @@ communicate with Zotero").
 
 from __future__ import annotations
 
+import logging
 import re
+from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 import httpx
 
 from research_rag.models import Document, SourceType
 from research_rag.normalize import build_document
 from research_rag.sources import SourceError
+from research_rag.sources.papers import PdfContent, PdfError, read_pdf
+
+logger = logging.getLogger(__name__)
 
 LOCAL_API_BASE = "http://127.0.0.1:23119/api"
 
@@ -62,10 +69,16 @@ class ZoteroClient:
         base_url: str = LOCAL_API_BASE,
         timeout: float = 30.0,
         transport: httpx.BaseTransport | None = None,
+        data_dir: Path | None = None,
+        read_pdfs: bool = True,
+        pdf_parser: str = "auto",
     ):
         self._client = httpx.Client(
             base_url=base_url.rstrip("/"), timeout=timeout, transport=transport
         )
+        self.data_dir = Path(data_dir) if data_dir else Path.home() / "Zotero"
+        self.read_pdfs = read_pdfs
+        self.pdf_parser = pdf_parser
 
     def close(self) -> None:
         self._client.close()
@@ -108,7 +121,10 @@ class ZoteroClient:
                 raise ZoteroError("Zotero returned an item without a key.")
             title = data.get("title") or key
             abstract = data.get("abstractNote") or ""
-            fulltext = self._get_fulltext(key)
+            children = self._get_items(f"/users/0/items/{key}/children")
+            pdf_result = self._get_local_pdf(children) if self.read_pdfs else None
+            pdf, pdf_path = pdf_result if pdf_result else (None, None)
+            fulltext = pdf.text if pdf else self._get_fulltext(children)
             body = fulltext or abstract or ""
             metadata = {
                 "coverage": "full_text" if fulltext else "abstract" if abstract else "metadata_only",
@@ -121,6 +137,9 @@ class ZoteroClient:
                 or "",
                 "collection": collection_key,
             }
+            if pdf:
+                metadata["pages"] = len(pdf.pages)
+                metadata["attachment_path"] = str(pdf_path.resolve())
             docs.append(
                 build_document(
                     source_type=SourceType.ZOTERO,
@@ -133,8 +152,51 @@ class ZoteroClient:
             )
         return docs
 
-    def _get_fulltext(self, item_key: str) -> str | None:
-        children = self._get_items(f"/users/0/items/{item_key}/children")
+    def attachment_path(self, attachment: dict) -> Path | None:
+        """Resolve the local file of an attachment item, if Zotero exposes one.
+
+        Uses ``links.enclosure.href`` when it is a ``file:`` URL, else
+        ``data.path``: ``storage:<name>`` lives in
+        ``<data_dir>/storage/<attachment key>/<name>`` and absolute paths are
+        linked files. Paths relative to a linked-attachment base directory
+        (``attachments:``) cannot be resolved and return ``None``.
+        """
+        enclosure = ((attachment.get("links") or {}).get("enclosure") or {}).get("href")
+        if isinstance(enclosure, str) and enclosure.startswith("file:"):
+            parsed = urlparse(enclosure)
+            location = f"//{parsed.netloc}{parsed.path}" if parsed.netloc else parsed.path
+            return Path(url2pathname(location))
+        stored = (attachment.get("data") or {}).get("path")
+        key = attachment.get("key")
+        if not isinstance(stored, str) or not stored:
+            return None
+        if stored.startswith("storage:"):
+            name = stored.removeprefix("storage:")
+            return self.data_dir / "storage" / key / name if key and name else None
+        if stored.startswith("attachments:"):
+            return None
+        path = Path(stored)
+        return path if path.is_absolute() else None
+
+    def _get_local_pdf(self, children: list[dict]) -> tuple[PdfContent, Path] | None:
+        """Return the text and path of the first readable local PDF attachment."""
+        for child in children:
+            data = child.get("data") or {}
+            if data.get("itemType") != "attachment" or data.get("contentType") != "application/pdf":
+                continue
+            path = self.attachment_path(child)
+            try:
+                if path is None or not path.is_file():
+                    continue
+                content = read_pdf(path, parser=self.pdf_parser)
+            except (OSError, PdfError) as exc:
+                logger.warning("Falling back to Zotero full text: %s", exc)
+                continue
+            if content.has_text:
+                return content, path
+        return None
+
+    def _get_fulltext(self, children: list[dict]) -> str | None:
         for child in children:
             if (child.get("data") or {}).get("itemType") != "attachment":
                 continue
@@ -210,9 +272,11 @@ def scan_zotero(
     project: str,
     base_url: str = LOCAL_API_BASE,
     transport: httpx.BaseTransport | None = None,
+    data_dir: Path | None = None,
+    pdf_parser: str = "auto",
 ) -> list[Document]:
     """Scan a Zotero collection and return normalized Documents."""
-    with ZoteroClient(base_url=base_url, transport=transport) as client:
+    with ZoteroClient(base_url=base_url, transport=transport, data_dir=data_dir, pdf_parser=pdf_parser) as client:
         if not client.is_available():
             raise ZoteroError(
                 "Zotero is not running or the Local API is unavailable. "

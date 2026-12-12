@@ -168,13 +168,23 @@ def test_scifact_answer_eval_reports_accuracy_citations_and_abstention():
     assert report["evidence_quote_validity"] == 1.0
 
 
-def test_scifact_product_eval_enforces_effective_three_passage_context():
+def test_scifact_product_eval_enforces_effective_three_passage_context(monkeypatch):
+    from research_rag import nli
+
+    class NliBackend:
+        def __init__(self, model, device):
+            self.device = device
+
+        def score(self, pairs):
+            return [{"entailment": 0.01, "contradiction": 0.01, "neutral": 0.98} for _ in pairs]
+
     class Client:
         def chat(self, model, system, prompt, schema):
             return {"claim": "Unanswerable claim", "evidence": []}
 
     class Retriever:
-        limits = []
+        def __init__(self):
+            self.limits = []
 
         def __call__(self, query, *, limit):
             self.limits.append(limit)
@@ -183,16 +193,25 @@ def test_scifact_product_eval_enforces_effective_three_passage_context():
                 "excerpt": "Paper\n\nAn unrelated result.",
             }]
 
-    retriever = Retriever()
-    report = benchmarks.evaluate_scifact_product_answers(
-        [{"id": 1, "claim": "Unanswerable claim", "evidence": {}}],
-        [_doc("scifact-1")], retriever, Client(), Config(backend_type="ollama"),
-        limit=5, max_cases=1,
-    )
+    monkeypatch.setattr(nli, "_CACHE", {})
+    monkeypatch.setattr(nli, "_torch_backend_available", lambda: True)
+    monkeypatch.setenv(nli.ENV_NLI_BACKEND, "torch")
+    monkeypatch.setattr(nli, "_TransformersNli", NliBackend)
+    config = Config(backend_type="ollama", nli_model="test/nli")
+    for override in ("none", "test/nli"):
+        monkeypatch.setenv(nli.ENV_NLI, override)
+        retriever = Retriever()
+        report = benchmarks.evaluate_scifact_product_answers(
+            [{"id": 1, "claim": "Unanswerable claim", "evidence": {}}],
+            [_doc("scifact-1")], retriever, Client(), config,
+            limit=5, max_cases=1,
+        )
 
-    assert retriever.limits == [3, 3]
-    assert report["limit"] == 3
-    assert report["results"][0]["predicted_verdict"] == "NOT_ENOUGH_INFO"
+        assert retriever.limits == [3, 3]
+        assert report["limit"] == 3
+        assert report["results"][0]["predicted_verdict"] == "NOT_ENOUGH_INFO"
+        assert report["nli_requested"] == report["nli_model"] == override
+        assert report["nli_device"] == ("cpu" if override == "test/nli" else None)
 
 
 def test_synthetic_generation_requires_exact_quote_and_answer_grounding():

@@ -1,0 +1,502 @@
+[
+  {
+    "id": "cal01",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "How does the project implement SPLADE-v3 sparse expansion for FAQ-UNI?",
+    "expected_references": [],
+    "absent_terms": [
+      "SPLADE-v3"
+    ],
+    "unanswerable_reason": "SPLADE-v3 is not documented in the corpus."
+  },
+  {
+    "id": "cal02",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué resultados obtiene el proyecto con el recuperador sparse SPLADE-v3?",
+    "expected_references": [],
+    "absent_terms": [
+      "SPLADE-v3"
+    ],
+    "unanswerable_reason": "SPLADE-v3 is not documented in the corpus."
+  },
+  {
+    "id": "cal03",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "What FAQ-UNI score does the project report for the E5-Mistral-7B-Instruct retriever?",
+    "expected_references": [],
+    "absent_terms": [
+      "E5-Mistral-7B-Instruct"
+    ],
+    "unanswerable_reason": "The requested E5-Mistral-7B-Instruct detail is not documented in the corpus."
+  },
+  {
+    "id": "cal04",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué puntuación obtiene el recuperador BGE-M3 en FAQ-UNI?",
+    "expected_references": [],
+    "absent_terms": [
+      "BGE-M3"
+    ],
+    "unanswerable_reason": "The requested BGE-M3 detail is not documented in the corpus."
+  },
+  {
+    "id": "cal05",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "What FAQ-UNI score is reported for the NQ-Open dataset?",
+    "expected_references": [],
+    "absent_terms": [
+      "NQ-Open"
+    ],
+    "unanswerable_reason": "The requested NQ-Open detail is not documented in the corpus."
+  },
+  {
+    "id": "cal06",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué resultado se obtuvo en el conjunto MIRACL-es?",
+    "expected_references": [],
+    "absent_terms": [
+      "MIRACL-es"
+    ],
+    "unanswerable_reason": "The requested MIRACL-es detail is not documented in the corpus."
+  },
+  {
+    "id": "cal07",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "What is the FAQ-UNI result on the MTEB leaderboard?",
+    "expected_references": [],
+    "absent_terms": [
+      "MTEB"
+    ],
+    "unanswerable_reason": "The requested MTEB detail is not documented in the corpus."
+  },
+  {
+    "id": "cal08",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué resultado de FAQ-UNI se informa para la métrica BERTScore?",
+    "expected_references": [],
+    "absent_terms": [
+      "BERTScore"
+    ],
+    "unanswerable_reason": "The requested BERTScore detail is not documented in the corpus."
+  },
+  {
+    "id": "cal09",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "What BLEURT score did the FAQ-UNI generator achieve?",
+    "expected_references": [],
+    "absent_terms": [
+      "BLEURT"
+    ],
+    "unanswerable_reason": "The requested BLEURT detail is not documented in the corpus."
+  },
+  {
+    "id": "cal10",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué resultado de FAQ-UNI se obtuvo con la métrica ROUGE-Lsum?",
+    "expected_references": [],
+    "absent_terms": [
+      "ROUGE-Lsum"
+    ],
+    "unanswerable_reason": "The requested ROUGE-Lsum detail is not documented in the corpus."
+  },
+  {
+    "id": "cal11",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "What value does config.yaml use for gradient_accumulation_steps?",
+    "expected_references": [],
+    "absent_terms": [
+      "gradient_accumulation_steps"
+    ],
+    "unanswerable_reason": "The requested gradient_accumulation_steps detail is not documented in the corpus."
+  },
+  {
+    "id": "cal12",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué valor tiene la clave warmup_ratio en la configuración del proyecto?",
+    "expected_references": [],
+    "absent_terms": [
+      "warmup_ratio"
+    ],
+    "unanswerable_reason": "The requested warmup_ratio detail is not documented in the corpus."
+  },
+  {
+    "id": "cal13",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "How does the project function rerank_with_cohere combine scores?",
+    "expected_references": [],
+    "absent_terms": [
+      "rerank_with_cohere"
+    ],
+    "unanswerable_reason": "The requested rerank_with_cohere detail is not documented in the corpus."
+  },
+  {
+    "id": "cal14",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Cómo implementa el proyecto la función calibrate_abstention_threshold?",
+    "expected_references": [],
+    "absent_terms": [
+      "calibrate_abstention_threshold"
+    ],
+    "unanswerable_reason": "The requested calibrate_abstention_threshold detail is not documented in the corpus."
+  },
+  {
+    "id": "cal15",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "Which embedding model does the project select with embedding_provider?",
+    "expected_references": [],
+    "absent_terms": [
+      "embedding_provider"
+    ],
+    "unanswerable_reason": "The requested embedding_provider detail is not documented in the corpus."
+  },
+  {
+    "id": "cal16",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué valor utiliza la opción max_context_tokens del proyecto?",
+    "expected_references": [],
+    "absent_terms": [
+      "max_context_tokens"
+    ],
+    "unanswerable_reason": "The requested max_context_tokens detail is not documented in the corpus."
+  },
+  {
+    "id": "cal17",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "What does the student record about federated learning in the project notes?",
+    "expected_references": [],
+    "absent_terms": [
+      "federated learning"
+    ],
+    "unanswerable_reason": "The requested federated learning detail is not documented in the corpus."
+  },
+  {
+    "id": "cal18",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué decisiones recoge la estudiante sobre aprendizaje federado en sus notas?",
+    "expected_references": [],
+    "absent_terms": [
+      "aprendizaje federado"
+    ],
+    "unanswerable_reason": "The requested aprendizaje federado detail is not documented in the corpus."
+  },
+  {
+    "id": "cal19",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "What annotation guidelines for inter-annotator kappa are recorded in the project?",
+    "expected_references": [],
+    "absent_terms": [
+      "inter-annotator kappa"
+    ],
+    "unanswerable_reason": "The requested inter-annotator kappa detail is not documented in the corpus."
+  },
+  {
+    "id": "cal20",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué presupuesto de carbon footprint registra la estudiante para el entrenamiento?",
+    "expected_references": [],
+    "absent_terms": [
+      "carbon footprint"
+    ],
+    "unanswerable_reason": "The requested carbon footprint detail is not documented in the corpus."
+  },
+  {
+    "id": "cal21",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "What budget for differential privacy epsilon is documented for FAQ-UNI?",
+    "expected_references": [],
+    "absent_terms": [
+      "differential privacy epsilon"
+    ],
+    "unanswerable_reason": "The requested differential privacy epsilon detail is not documented in the corpus."
+  },
+  {
+    "id": "cal22",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué valor de epsilon de privacidad diferencial se registra para FAQ-UNI?",
+    "expected_references": [],
+    "absent_terms": [
+      "privacidad diferencial"
+    ],
+    "unanswerable_reason": "The requested privacidad diferencial detail is not documented in the corpus."
+  },
+  {
+    "id": "cal23",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "What results are reported for the Llama-3.1-70B-Instruct generator on FAQ-UNI?",
+    "expected_references": [],
+    "absent_terms": [
+      "Llama-3.1-70B-Instruct"
+    ],
+    "unanswerable_reason": "The requested Llama-3.1-70B-Instruct detail is not documented in the corpus."
+  },
+  {
+    "id": "cal24",
+    "category": "unanswerable",
+    "language": "es",
+    "query": "¿Qué latencia se informa para el generador Mistral-Nemo-Instruct en FAQ-UNI?",
+    "expected_references": [],
+    "absent_terms": [
+      "Mistral-Nemo-Instruct"
+    ],
+    "unanswerable_reason": "The requested Mistral-Nemo-Instruct detail is not documented in the corpus."
+  },
+  {
+    "id": "cal25",
+    "category": "unanswerable",
+    "language": "en",
+    "query": "What FAQ-UNI accuracy is reported for the multilingual TyDiQA-GoldP benchmark?",
+    "expected_references": [],
+    "absent_terms": [
+      "TyDiQA-GoldP"
+    ],
+    "unanswerable_reason": "The requested TyDiQA-GoldP detail is not documented in the corpus."
+  },
+  {
+    "id": "cal26",
+    "category": "notes",
+    "language": "es",
+    "query": "¿Cuándo debe entregarse el borrador completo a la tutora?",
+    "expected_references": [
+      "notes:Plan TFM.md"
+    ],
+    "expected_phrases": [
+      "15 de enero de 2027"
+    ],
+    "gold_quote": {
+      "notes:Plan TFM.md": "Entrega del borrador completo a la tutora: **15 de enero de 2027**."
+    }
+  },
+  {
+    "id": "cal27",
+    "category": "notes",
+    "language": "en",
+    "query": "What is the planned defense session for the thesis?",
+    "expected_references": [
+      "notes:Plan TFM.md"
+    ],
+    "expected_phrases": [
+      "febrero"
+    ],
+    "gold_quote": {
+      "notes:Plan TFM.md": "Defensa prevista: convocatoria de febrero."
+    }
+  },
+  {
+    "id": "cal28",
+    "category": "notes",
+    "language": "es",
+    "query": "¿Qué posible sesgo identifica el plan en los juicios de relevancia?",
+    "expected_references": [
+      "notes:Plan TFM.md"
+    ],
+    "expected_phrases": [
+      "BM25"
+    ],
+    "gold_quote": {
+      "notes:Plan TFM.md": "Los juicios de relevancia salen del top-20 de BM25: posible sesgo"
+    }
+  },
+  {
+    "id": "cal29",
+    "category": "notes",
+    "language": "en",
+    "query": "Which two seeds still need token reranking experiments according to the plan?",
+    "expected_references": [
+      "notes:Plan TFM.md"
+    ],
+    "expected_phrases": [
+      "13"
+    ],
+    "gold_quote": {
+      "notes:Plan TFM.md": "Repetir el reranking por tokens con las semillas 13 y 2024."
+    }
+  },
+  {
+    "id": "cal30",
+    "category": "notes",
+    "language": "es",
+    "query": "¿Qué pide la tutora informar para las tres semillas?",
+    "expected_references": [
+      "notes:Reunion tutora 2026-11-20.md"
+    ],
+    "expected_phrases": [
+      "desviación típica"
+    ],
+    "gold_quote": {
+      "notes:Reunion tutora 2026-11-20.md": "Reportar **media y desviación típica** de las tres semillas, no solo la mejor."
+    }
+  },
+  {
+    "id": "cal31",
+    "category": "notes",
+    "language": "en",
+    "query": "What must accompany a repeat of token reranking for the supervisor to consider it worthwhile?",
+    "expected_references": [
+      "notes:Reunion tutora 2026-11-20.md"
+    ],
+    "expected_phrases": [
+      "latencia"
+    ],
+    "gold_quote": {
+      "notes:Reunion tutora 2026-11-20.md": "la latencia. Si no, a trabajo futuro."
+    }
+  },
+  {
+    "id": "cal32",
+    "category": "notes",
+    "language": "es",
+    "query": "¿De dónde proceden las preguntas de entrenamiento que requieren seudonimización?",
+    "expected_references": [
+      "notes:RGPD y datos del corpus.md"
+    ],
+    "expected_phrases": [
+      "correos"
+    ],
+    "gold_quote": {
+      "notes:RGPD y datos del corpus.md": "preguntas de entrenamiento** salen de correos reales de estudiantes a\n  secretaría."
+    }
+  },
+  {
+    "id": "cal33",
+    "category": "notes",
+    "language": "en",
+    "query": "How large is the manual sample planned for reviewing pseudonymization?",
+    "expected_references": [
+      "notes:RGPD y datos del corpus.md"
+    ],
+    "expected_phrases": [
+      "100"
+    ],
+    "gold_quote": {
+      "notes:RGPD y datos del corpus.md": "revisión manual de una muestra de 100 preguntas."
+    }
+  },
+  {
+    "id": "cal34",
+    "category": "notes",
+    "language": "es",
+    "query": "¿Qué se hará con los correos originales al terminar el TFM?",
+    "expected_references": [
+      "notes:RGPD y datos del corpus.md"
+    ],
+    "expected_phrases": [
+      "borran"
+    ],
+    "gold_quote": {
+      "notes:RGPD y datos del corpus.md": "los correos originales se borran al terminar el TFM"
+    }
+  },
+  {
+    "id": "cal35",
+    "category": "code",
+    "language": "en",
+    "query": "What chunk overlap in words is configured for FAQ-UNI?",
+    "expected_references": [
+      "code:config.yaml"
+    ],
+    "expected_phrases": [
+      "40"
+    ],
+    "gold_quote": {
+      "code:config.yaml": "chunk_overlap: 40"
+    }
+  },
+  {
+    "id": "cal36",
+    "category": "code",
+    "language": "es",
+    "query": "¿Qué temperatura se configura para el entrenamiento denso?",
+    "expected_references": [
+      "code:config.yaml"
+    ],
+    "expected_phrases": [
+      "0.05"
+    ],
+    "gold_quote": {
+      "code:config.yaml": "temperature: 0.05"
+    }
+  },
+  {
+    "id": "cal37",
+    "category": "code",
+    "language": "en",
+    "query": "How many candidates per system are selected before fusion in the configuration?",
+    "expected_references": [
+      "code:config.yaml"
+    ],
+    "expected_phrases": [
+      "100"
+    ],
+    "gold_quote": {
+      "code:config.yaml": "depth: 100"
+    }
+  },
+  {
+    "id": "cal38",
+    "category": "code",
+    "language": "es",
+    "query": "¿Cuál es el tamaño de lote configurado para el modelo denso?",
+    "expected_references": [
+      "code:config.yaml"
+    ],
+    "expected_phrases": [
+      "32"
+    ],
+    "gold_quote": {
+      "code:config.yaml": "batch_size: 32"
+    }
+  },
+  {
+    "id": "cal39",
+    "category": "notes",
+    "language": "en",
+    "query": "Which seed achieved the best hybrid MRR@10 in the experiment notes?",
+    "expected_references": [
+      "notes:Resultados experimentos.md"
+    ],
+    "expected_phrases": [
+      "2024"
+    ],
+    "gold_quote": {
+      "notes:Resultados experimentos.md": "semilla 2024: MRR@10 0.655 (la mejor)"
+    }
+  },
+  {
+    "id": "cal40",
+    "category": "notes",
+    "language": "es",
+    "query": "¿Qué métrica principal adopta la estudiante en sus notas de BEIR?",
+    "expected_references": [
+      "notes:Lectura - BEIR.md"
+    ],
+    "expected_phrases": [
+      "nDCG@10"
+    ],
+    "gold_quote": {
+      "notes:Lectura - BEIR.md": "principal: nDCG@10"
+    }
+  }
+]

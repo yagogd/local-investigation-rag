@@ -7,6 +7,9 @@ import httpx
 
 from research_rag.backends.base import BackendError
 
+CHAT_CONTEXT_TOKENS = 6144
+CHAT_OUTPUT_TOKENS = 1400
+
 
 class OllamaClient:
     def __init__(self, base_url: str, transport: httpx.BaseTransport | None = None):
@@ -66,7 +69,7 @@ class OllamaClient:
             ],
             "stream": False,
             "format": schema,
-            "options": {"temperature": 0, "num_ctx": 6144, "num_predict": 1400},
+            "options": {"temperature": 0, "num_ctx": CHAT_CONTEXT_TOKENS, "num_predict": CHAT_OUTPUT_TOKENS},
         })
         try:
             result = json.loads(payload["message"]["content"])

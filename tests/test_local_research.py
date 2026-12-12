@@ -10,17 +10,17 @@ from typer.testing import CliRunner
 from research_rag import cli
 from research_rag.backends.ollama import OllamaClient
 from research_rag.backends.base import BackendError
-from research_rag.config import Config, local_index_path, save_config
+from research_rag.config import Config, local_index_path, local_store_path, save_config
+from research_rag.hashing import sha256
 from research_rag.local import LocalResearch
 from research_rag.local import (
-    _CLAIM_VERIFICATION_QUESTION, _CODE_REQUEST, _PAPER_DISCOVERY_QUESTION,
-    _add_targeted_source_claims,
-    _explicit_zotero_reference, _render_answer,
-    _similarity, _supports_query_constraints,
-    _validated_answer,
+    _ANSWER_SCHEMA, _CLAIM_VERIFICATION_QUESTION, _CODE_REQUEST, _PAPER_DISCOVERY_QUESTION, _SYSTEM,
+    _estimated_tokens, _explicit_zotero_reference, _render_answer,
+    _similarity, _validated_answer,
 )
 from research_rag.models import SourceType
 from research_rag.normalize import build_document
+from research_rag.store import IndexStore, embedding_key
 
 
 def test_local_pilot_sync_answer_and_reject_invented_quote(tmp_path, monkeypatch):
@@ -73,17 +73,21 @@ def test_local_pilot_sync_answer_and_reject_invented_quote(tmp_path, monkeypatch
     assert unchanged.exit_code == 0, unchanged.output
     assert "0 new embeddings" in unchanged.stdout
 
-    original_index = local_index_path().read_bytes()
+    store = IndexStore(local_store_path())
+    assert not local_index_path().exists()
+    original_index = (store.meta(), store.rows())
     protocol.write_text("# Protocol\n\nWe fixed the split seed at 3141.", encoding="utf-8")
     fail_embeddings = True
     result = runner.invoke(cli.app, ["sync"])
     assert result.exit_code == 1
-    assert local_index_path().read_bytes() == original_index
+    assert (store.meta(), store.rows()) == original_index
     fail_embeddings = False
 
     result = runner.invoke(cli.app, ["ask", "--json", "What was the seed?"])
     assert result.exit_code == 0, result.output
     answer = json.loads(result.stdout)
+    assert set(answer) == {"status", "answer", "claims", "evidence", "context_added"}
+    assert answer["context_added"] == []
     assert answer["claims"][0]["citation"] == 1
     assert answer["evidence"][0]["reference"] == "notes:protocol.md"
     assert answer["evidence"][0]["excerpt"] == "We fixed the split seed at 2718."
@@ -128,15 +132,18 @@ def test_local_sync_preserves_zotero_item_type_for_answer_context(tmp_path):
         source_key="WEB123",
         title="A drift detection guide",
         body="KL can detect drift in large datasets.",
-        metadata={"item_type": "webpage", "coverage": "full_text"},
+        metadata={"item_type": "webpage", "coverage": "full_text",
+                  "attachment_path": str(tmp_path / "stored.pdf")},
     )
     index_path = tmp_path / "local-index.json"
     backend = LocalResearch(config, index_path, Client())
     backend.sync([document])
-    saved = json.loads(index_path.read_text(encoding="utf-8"))
-    assert saved["passages"][0]["item_type"] == "webpage"
+    saved = IndexStore(tmp_path / "index.db").rows()
+    assert saved[0]["item_type"] == "webpage"
+    assert saved[0]["attachment_path"] == str(tmp_path / "stored.pdf")
     hit = backend.search("data drift", limit=1, source_type="zotero")[0]
     assert hit["item_type"] == "webpage"
+    assert "attachment_path" not in hit
 
 
 def test_local_search_falls_back_to_bm25_when_embeddings_fail_or_find_no_hit(tmp_path):
@@ -246,43 +253,6 @@ def test_similarity_is_cosine_and_handles_zero_vectors():
     assert _similarity([3.0, 4.0], [6.0, 8.0]) == pytest.approx(1.0)
     assert _similarity([1.0, 0.0], [0.0, 1.0]) == pytest.approx(0.0)
     assert _similarity([0.0, 0.0], [1.0, 0.0]) == 0.0
-
-
-def test_ask_expands_queries_after_an_empty_initial_search():
-    backend = LocalResearch(
-        Config(backend_type="ollama", backend_url="http://ollama.test"),
-        Path("unused-index.json"),
-        client=None,
-    )
-    evidence_passage = {"reference": "zotero:TARGET", "excerpt": "Relevant evidence."}
-    searched = []
-    expanded = []
-    answers = []
-
-    def search(query, **kwargs):
-        searched.append(query)
-        return []
-
-    def answer(question, hits, **kwargs):
-        answers.append(hits)
-        if not hits:
-            return {"status": "no_evidence", "answer": None, "evidence": [], "claims": []}
-        return {"status": "retrieved", "answer": "Grounded answer", "evidence": hits, "claims": []}
-
-    def alternate(question, source_type):
-        expanded.append(question)
-        return [evidence_passage]
-
-    backend.search = search
-    backend._answer = answer
-    backend._alternate_passages = alternate
-
-    result = backend.ask(backend.config.workspace, "Pregunta en español")
-
-    assert searched == ["Pregunta en español"]
-    assert expanded == ["Pregunta en español"]
-    assert result["status"] == "retrieved"
-    assert result["evidence"] == [evidence_passage]
 
 
 def test_ask_verifies_claim_and_derives_verdict_only_from_audited_exact_quotes():
@@ -404,98 +374,268 @@ def test_semantic_screen_rejects_weak_inference_but_keeps_supported_fact():
     assert [claim["kind"] for claim in screened["claims"]] == ["fact"]
 
 
-def test_temporal_scale_constraint_requires_rate_or_frequency_evidence():
-    question = "¿Qué método funciona sin conocer la escala temporal?"
-
-    assert _supports_query_constraints(
-        question, "They require no guess about how fast or how often the stream will change."
-    )
-    assert not _supports_query_constraints(
-        question, "Segmentation is performed after the signal has been collected."
-    )
-    assert not _supports_query_constraints(
-        question, "The detector works without a predefined drift size."
-    )
-    assert _supports_query_constraints("¿Qué es una ventana adaptativa?", "An adaptive window.")
 
 
-def test_direct_temporal_constraint_match_can_pass_semantic_cutoff():
-    class SimilarityClient:
-        def embed(self, model, texts, *, cpu=False):
-            cosine = 0.65
-            claim_vector = [cosine, (1 - cosine**2) ** 0.5]
-            quote_vector = [1.0, 0.0]
-            return [vector for _ in range(len(texts) // 2) for vector in (claim_vector, quote_vector)]
-
-    backend = LocalResearch(
-        Config(backend_type="ollama", backend_url="http://ollama.test"),
-        Path("unused-index.json"),
-        client=SimilarityClient(),
-    )
-    candidates = {
-        "claims": [{
-            "kind": "fact", "statement": "It works without knowing the temporal scale.",
-            "citation": 1,
-        }],
-        "evidence": [{
-            "excerpt": "It requires no guess about how fast or how often a stream will change."
-        }],
-    }
-
-    screened = backend._screen_facts(
-        candidates, question="What method works without knowing the temporal scale?"
+def _index_backend(tmp_path, rows, client=None):
+    for row in rows:
+        row.setdefault("coverage", "full_text")
+        row.setdefault("word_offset", 1)
+    index_path = tmp_path / "local-index.json"
+    index_path.write_text(json.dumps({"passages": rows}), encoding="utf-8")
+    return LocalResearch(
+        Config(backend_type="ollama", backend_url="http://ollama.test"), index_path, client=client,
     )
 
-    assert len(screened["claims"]) == 1
+
+def test_expanded_search_works_without_query_rewrite_client(tmp_path):
+    backend = _index_backend(tmp_path, [
+        {"reference": "zotero:offline", "title": "Offline segmentation",
+         "text": "Segmentation happens after signal collection."},
+        {"reference": "notes:other.md", "title": "Other", "text": "Unrelated gardening notes."},
+    ])
+
+    result = backend.search_expanded("When does segmentation happen?", limit=3)
+
+    assert [hit["reference"] for hit in result] == ["zotero:offline"]
 
 
-def test_expanded_search_works_without_query_rewrite_client():
-    backend = LocalResearch(
-        Config(backend_type="ollama", backend_url="http://ollama.test"),
-        Path("unused-index.json"),
-        client=None,
+def test_retrieve_passages_keeps_several_passages_per_source_and_each_requested_type(tmp_path):
+    rows = [
+        {"reference": "zotero:P1", "title": "Stream detector", "word_offset": 1,
+         "text": "The detector compares two windows of the stream."},
+        {"reference": "zotero:P1", "title": "Stream detector", "word_offset": 200,
+         "text": "Experiments show the detector finds window changes quickly."},
+        {"reference": "zotero:P1", "title": "Stream detector", "word_offset": 400,
+         "text": "The window detector has limitations with tiny windows."},
+        {"reference": "code:eval.py", "title": "eval.py", "word_offset": 1,
+         "text": "def evaluate(window): return accuracy"},
+    ]
+    backend = _index_backend(tmp_path, rows)
+
+    hits = backend.retrieve_passages("Relate the window detector paper to our code", limit=4)
+
+    kinds = {hit["reference"].split(":", 1)[0] for hit in hits}
+    assert kinds == {"zotero", "code"}
+    assert sum(hit["reference"] == "zotero:P1" for hit in hits) == 2
+
+
+class _ContextClient:
+    def __init__(self, keyword, citation=None):
+        self.keyword = keyword
+        self.citation = citation
+
+    def models(self):
+        return {"bge-m3:latest": "test-digest"}
+
+    def embed(self, model, texts, *, cpu=False):
+        return [[1.0, 0.0] if self.keyword in text else [0.0, 1.0] for text in texts]
+
+    def chat(self, model, system, prompt, schema):
+        if "queries" in schema["properties"]:
+            return {"queries": []}
+        payload = json.loads(prompt)
+        if "candidates" in payload:
+            return {"accepted": [candidate["id"] for candidate in payload["candidates"]]}
+        self.prompt = payload
+        self.input_tokens = sum(_estimated_tokens(text) for text in (system, prompt, json.dumps(schema)))
+        for passage in payload["passages"]:
+            parts = passage["excerpts"]
+            if self.citation and any(self.citation in text for text in parts.values()):
+                headings = {passage["title"], f'{passage["title"]} — {passage["section"]}'}
+                return {"claims": [{
+                    "kind": "fact", "statement": self.citation, "passage_id": passage["id"],
+                    "excerpt_ids": [int(n) for n, text in parts.items() if text not in headings],
+                }]}
+        return {"claims": []}
+
+
+def _context_backend(tmp_path, client, rows=(), *, window=450):
+    config = Config(
+        backend_type="ollama", notes_path=tmp_path, papers_path=tmp_path, code_path=tmp_path,
+        context_window_words=window,
     )
-    direct = {
-        "reference": "zotero:offline", "word_offset": 1,
-        "excerpt": "Segmentation happens after signal collection.", "score": 0.8,
-    }
-    backend.search = lambda query, **kwargs: [direct]
+    backend = LocalResearch(config, local_store_path(tmp_path), client)
+    if rows:
+        rows = [{**row, "coverage": "full_text", "hash": sha256(row["text"])} for row in rows]
+        fingerprint = backend.fingerprint
+        backend.store.publish(
+            rows, {"version": 1, "fingerprint": list(fingerprint), "embedding_key": embedding_key(fingerprint)},
+            embeddings={row["hash"]: vector for row, vector in zip(
+                rows, client.embed(config.embedding_model, [row["text"] for row in rows]), strict=True,
+            )},
+        )
+    return backend
 
-    result = backend.search_expanded(
-        "¿Qué método sirve sin conocer la escala temporal?", limit=3,
-    )
 
-    assert result[0]["reference"] == "zotero:offline"
+def test_context_uses_offset_order_prefers_same_section_and_clips_to_word_budget(tmp_path):
+    client = _ContextClient("response")
+    backend = _context_backend(tmp_path, client, [
+        {"reference": "papers:trial.pdf", "title": "Trial", "word_offset": 40, "section": "Results",
+         "text": "Trial — Results\nSuccessive rows define the calibration scale."},
+        {"reference": "papers:trial.pdf", "title": "Trial", "word_offset": 1, "section": "Methods",
+         "text": "Trial — Methods\ndiscarded lead Old column header"},
+        {"reference": "papers:other.pdf", "title": "Other", "word_offset": 22, "section": "Results",
+         "text": "Other — Results\nUnrelated document."},
+        {"reference": "papers:trial.pdf", "title": "Trial", "word_offset": 20, "section": "Results",
+         "text": "Trial — Results\nThe trial reports a measured response."},
+    ], window=15)
+    hits = backend.retrieve_passages("response", limit=1)
+    assert [hit["word_offset"] for hit in hits] == [20]
+
+    passages, added = backend._answer_context("response", hits, _SYSTEM, _ANSWER_SCHEMA)
+    assert [passage.hit["word_offset"] for passage in passages] == [20, 40]
+    assert [item["reason"] for item in added] == ["next"]
+    assert sum(passage.word_count for passage in passages) == 15
+
+    backend.config.context_window_words = 18
+    passages, added = backend._answer_context("response", hits, _SYSTEM, _ANSWER_SCHEMA)
+    assert [passage.hit["word_offset"] for passage in passages] == [1, 20, 40]
+    assert [item["reason"] for item in added] == ["previous", "next"]
+    assert passages[0].parts == ["Old column header"]
+    assert sum(passage.word_count for passage in passages) == 18
+
+    backend.config.context_window_words = 0
+    passages, added = backend._answer_context("response", hits, _SYSTEM, _ANSWER_SCHEMA)
+    assert [passage.hit for passage in passages] == hits
+    assert added == []
 
 
-def test_multisource_retrieval_keeps_evidence_from_each_corpus_section():
-    backend = LocalResearch(
-        Config(backend_type="ollama", backend_url="http://ollama.test"),
-        Path("unused-index.json"),
-        client=None,
-    )
-    backend.client = type("Client", (), {
-        "chat": lambda *args: {"queries": ["synthetic accuracy ADWIN"]}
-    })()
-    note = {"reference": "notes:background.md", "title": "Background", "coverage": None,
-            "word_offset": 1, "excerpt": "Concept drift background.", "score": 0.9}
-    backend.search = lambda *args, **kwargs: [note]
-    backend._read_index = lambda: {"passages": [
-        {"reference": "code:memoria.tex", "title": "Evaluation",
-         "coverage": None, "word_offset": 1,
-         "text": "The synthetic classifier achieved 80% accuracy."},
-        {"reference": "zotero:ADWIN", "title": "ADWIN paper",
-         "coverage": "full_text", "word_offset": 1,
-         "text": "ADWIN detects the rate of change in data streams."},
-    ]}
+def test_ask_cites_literal_span_with_neighbour_page_and_section(tmp_path):
+    quote = "The calibrated result was stable.  Its uncertainty remained low."
+    client = _ContextClient("response", "The calibrated result was stable.")
+    reference = "papers:trial.pdf"
+    backend = _context_backend(tmp_path, client, [
+        {"reference": reference, "title": "Trial", "word_offset": 1, "section": "Evaluation", "page": 6,
+         "text": "Trial — Evaluation\nThe response was measured."},
+        {"reference": reference, "title": "Trial", "word_offset": 20, "section": "Results", "page": 7,
+         "text": f"Trial\n{quote}"},
+    ])
+    assert [hit["word_offset"] for hit in backend.retrieve_passages("response")] == [1]
 
-    hits = backend._alternate_passages(
-        "Relate the synthetic code result to ADWIN in the paper.", None,
-    )
+    result = backend.ask(backend.config.workspace, "response")
 
-    assert {hit["reference"].split(":", 1)[0] for hit in hits} == {
-        "notes", "code", "zotero",
-    }
+    assert set(result) == {"status", "answer", "claims", "evidence", "context_added"}
+    assert result["status"] == "retrieved"
+    assert result["claims"][0]["citation"] == 1
+    evidence, = result["evidence"]
+    assert evidence["excerpt"] == quote
+    assert evidence["locator"] == (tmp_path / "trial.pdf").as_uri() + "#page=7"
+    assert (evidence["word_offset"], evidence["page"], evidence["section"]) == (20, 7, "Results")
+    added, = result["context_added"]
+    assert (added["passage_id"], added["seed_word_offset"], added["word_offset"]) == (2, 1, 20)
+    assert added["locator"] == evidence["locator"]
+
+
+def test_context_shares_limited_budget_between_same_section_neighbours(tmp_path):
+    client = _ContextClient("observations")
+    backend = _context_backend(tmp_path, client, [
+        {"reference": "notes:trial.md", "title": "Trial", "word_offset": offset, "section": "Results",
+         "text": f"Trial — Results\n{body}"}
+        for offset, body in [
+            (1, "The following table defines the column header"),
+            (20, "Measurements provided three observations."),
+            (40, "Each row spans a full week of records."),
+        ]
+    ], window=13)
+
+    backend.ask(backend.config.workspace, "observations")
+
+    assert [list(passage["excerpts"].values()) for passage in client.prompt["passages"]] == [
+        ["the column header"], ["Trial — Results", "Measurements provided three observations."], ["Each row spans"],
+    ]
+
+
+def test_adjacent_hits_show_each_chunk_once_without_repeating_index_overlap(tmp_path):
+    backend = _context_backend(tmp_path, _ContextClient("seed"), [
+        {"reference": "notes:trial.md", "title": "Trial", "word_offset": 1,
+         "text": "Trial\nFirst seed opens. Shared marker appears."},
+        {"reference": "notes:trial.md", "title": "Trial", "word_offset": 4,
+         "text": "Trial\nShared marker appears. Second seed closes."},
+        {"reference": "notes:trial.md", "title": "Trial", "word_offset": 7,
+         "text": "Trial\nSecond seed closes. Closing paragraph follows."},
+    ])
+    backend.config.stemming = False  # isolate context assembly from lexical fusion
+    hits = backend.retrieve_passages("seed", limit=3)
+    # Put the later retrieved chunk first to check relevance order takes priority.
+    hits.sort(key=lambda hit: -hit["word_offset"])
+    assert [hit["word_offset"] for hit in hits] == [4, 1]
+
+    passages, added = backend._answer_context("seed", hits, _SYSTEM, _ANSWER_SCHEMA)
+
+    assert [passage.hit["word_offset"] for passage in passages] == [4, 7, 1]
+    assert [part for passage in passages for part in passage.parts] == [
+        "Trial", "Shared marker appears.", "Second seed closes.", "Closing paragraph follows.", "First seed opens.",
+    ]
+    assert [item["word_offset"] for item in added] == [7]
+
+
+def test_answer_context_budget_reserves_space_for_ranked_hits_and_model_output(tmp_path):
+    client = _ContextClient("measure")
+    rows = [
+        {"reference": f"notes:{i}.md", "title": f"Study {i}", "word_offset": j,
+         "text": f"Study {i}\n" + ("measure " if j == 150 else "") + ("detail " * 120).strip()}
+        for i in range(8) for j in (1, 150, 300)
+    ]
+    backend = _context_backend(tmp_path, client, rows)
+
+    result = backend.ask(backend.config.workspace, "measure")
+
+    assert sum("measure " in text for passage in client.prompt["passages"]
+               for text in passage["excerpts"].values()) == 8
+    assert 0 < len(result["context_added"]) < 16
+    assert client.input_tokens + 1400 + 256 <= 6144
+    assert result["status"] == "no_evidence"
+
+
+def test_answer_context_follows_direct_python_calls_in_the_same_file(tmp_path):
+    client = _ContextClient("summarize", "return 17")
+    backend = _context_backend(tmp_path, client)
+    backend.sync([
+        build_document(
+            source_type=SourceType.CODE, source_key="module.py", title="module.py",
+            body=(
+                "def summarize(sample):\n    return calibrate(sample)  # unrelated()\n\n"
+                "def combine(samples):\n    return tuple(samples)\n\n"
+                "def unrelated():\n    return -1\n\n"
+                "def calibrate(sample):\n    return 17"
+            ),
+        ),
+        build_document(
+            source_type=SourceType.CODE, source_key="other.py", title="other.py",
+            body="def calibrate(sample):\n    return 25",
+        ),
+    ])
+
+    result = backend.ask(backend.config.workspace, "summarize")
+
+    assert [item["section"] for item in result["context_added"]] == ["combine", "calibrate"]
+    assert [item["reason"] for item in result["context_added"]] == ["next", "called_function"]
+    assert {passage["reference"] for passage in client.prompt["passages"]} == {"code:module.py"}
+    evidence, = result["evidence"]
+    assert evidence["section"] == "calibrate"
+    assert evidence["line_start"] == 10
+    assert evidence["locator"] == (tmp_path / "module.py").as_uri() + "#L10-L11"
+    assert evidence["excerpt"] == "def calibrate(sample):\n    return 17"
+
+
+def test_ask_rejects_questions_about_entities_absent_from_the_corpus(tmp_path):
+    backend = _index_backend(tmp_path, [
+        {"reference": "notes:a.md", "title": "Notes", "text": "We evaluated the classifier."},
+    ])
+    called = []
+    backend._answer = lambda question, hits, **kwargs: called.append(hits) or _render_answer([], [])
+
+    result = backend.ask("workspace", "What does the ZQXV99 benchmark report?")
+
+    assert result["status"] == "no_evidence"
+    assert called == [[]]
+
+
+def test_mentions_of_code_are_not_mistaken_for_requests_to_write_code():
+    assert not _CODE_REQUEST.search("¿Qué demuestra el código y qué evaluaron en el paper?")
+    assert _CODE_REQUEST.search("Propón un cambio de código para evaluar el detector.")
+    assert _CODE_REQUEST.search("Escribe una función Python breve.")
+    assert _CODE_REQUEST.search("Combina ideas e incluye una función breve de código.")
 
 
 def test_proposed_code_is_rendered_with_its_citation():
@@ -511,313 +651,106 @@ def test_proposed_code_is_rendered_with_its_citation():
     assert "```python\ndetector.update(error)\n```" in result["answer"]
 
 
-def test_code_proposal_adds_cited_paper_label_and_project_evidence():
-    hits = [
-        {"reference": "code:evaluacion.py", "title": "evaluacion.py"},
-        {"reference": "zotero:ADWIN", "title": "Adaptive Parameter-free Learning from Evolving Data Streams"},
-        {"reference": "zotero:labels", "title": "Concept Drift Detection Strategies"},
-    ]
-    excerpts = [
-        ["def evaluate(): return accuracy from predictions and labels"],
-        ["ADWIN adapts its window and detects change by comparing subwindows."],
-        ["Error monitoring requires ground truth labels to determine correctness as 0 or 1."],
-    ]
-    question = (
-        "Propón código para examples/tfg-pilot/evaluacion.py con ADWIN, errores 0/1 y etiquetas."
-    )
-
-    response = _add_targeted_source_claims(question, hits, excerpts, {"claims": []})
-    result = _validated_answer(hits, excerpts, response, question=question)
-
-    assert result["status"] == "retrieved"
-    assert {item["reference"] for item in result["evidence"]} == {
-        "code:evaluacion.py", "zotero:ADWIN", "zotero:labels",
-    }
-    assert "```python" in result["answer"]
-    assert "def observar_error" in result["answer"]
-
-
-def test_synthetic_accuracy_comparison_cites_results_and_does_not_claim_drift_validation():
-    hits = [
-        {"reference": "code:memoria.tex", "title": "memoria.tex"},
-        {"reference": "code:evaluacion.py", "title": "evaluacion.py"},
-        {"reference": "zotero:ADWIN", "title": "Adaptive Parameter-free Learning from Evolving Data Streams"},
-        {"reference": "zotero:ADWIN", "title": "Adaptive Parameter-free Learning from Evolving Data Streams"},
-    ]
-    excerpts = [
-        ["El clasificador acierta en cuatro de cinco ejemplos, con una exactitud del 80\\,\\%."],
-        ["return sum(prediction == label for prediction, label in examples) / len(examples)"],
-        ["ADWIN adapts a window and detects change by comparing subwindows."],
-        ["In the experiments with synthetic datasets, we use the SEA Concepts and a changing concept dataset."],
-    ]
-    question = (
-        "Relaciona el 80% de exactitud obtenido en nuestro experimento sintético con la evaluación "
-        "de concept drift de Bifet y Gavalda. ¿Qué demuestra el código y qué evaluaron ellos con "
-        "ADWIN ¿Nuestro resultado valida detección de drift?"
-    )
-    response = _add_targeted_source_claims(question, hits, excerpts, {"claims": []})
-    result = _validated_answer(hits, excerpts, response, question=question)
-
-    assert result["status"] == "retrieved"
-    assert {item["reference"] for item in result["evidence"]} == {
-        "code:memoria.tex", "code:evaluacion.py", "zotero:ADWIN",
-    }
-    assert "80%" in result["answer"]
-    assert "SEA Concepts" in result["answer"]
-    assert "no demuestra detección de drift" in result["answer"]
-
-
-def test_mentions_of_code_are_not_mistaken_for_requests_to_write_code():
-    assert not _CODE_REQUEST.search("¿Qué demuestra el código y qué evaluaron con ADWIN?")
-    assert _CODE_REQUEST.search("Propón un cambio de código para evaluar ADWIN.")
-    assert _CODE_REQUEST.search("Escribe una función Python breve.")
-    assert _CODE_REQUEST.search("Combina ideas e incluye una función breve de código.")
-
-
-def test_paper_discovery_queries_use_zotero_and_reject_title_only_method_claims():
-    question = "qué papers exploran el data drift y qué soluciones proponen"
+def test_paper_discovery_rejects_title_only_and_cross_paper_claims():
+    question = "qué papers exploran el tema y qué soluciones proponen"
     assert _PAPER_DISCOVERY_QUESTION.search(question)
-    assert not _supports_query_constraints(
-        question,
-        "Data drift can also be detected by monitoring error rates.",
-        "Concept Drift Detection Strategies",
-    )
-    backend = LocalResearch(
-        Config(backend_type="ollama", backend_url="http://ollama.test"),
-        Path("unused-index.json"), client=None,
-    )
-    requested_types = []
-    backend.search = lambda query, **kwargs: requested_types.append(kwargs.get("source_type")) or []
-    backend._alternate_passages = lambda query, source_type: requested_types.append(source_type) or []
-    backend.search_expanded(question, limit=3)
-    assert requested_types
-    assert set(requested_types) == {"zotero"}
     hit = {
-        "reference": "zotero:DRIFT1", "title": "A test for detecting data drift",
-        "excerpt": "A test for detecting data drift\n"
-                   "We propose a model-agnostic test for detecting data drift that evaluates candidate windows.",
+        "reference": "zotero:P1", "title": "A test for detecting shift",
+        "excerpt": "A test for detecting shift\nWe propose a model-agnostic test that evaluates candidate windows.",
     }
+    body = "We propose a model-agnostic test that evaluates candidate windows."
     title_only = _validated_answer(
-        [hit], [[hit["title"], "We propose a model-agnostic test for detecting data drift that evaluates candidate windows."]],
+        [hit], [[hit["title"], body]],
         {"claims": [{"kind": "fact", "statement": "The paper proposes a window test.",
                      "passage_id": 1, "excerpt_ids": [1]}]},
         question=question,
     )
     supported = _validated_answer(
-        [hit], [[hit["title"], "We propose a model-agnostic test for detecting data drift that evaluates candidate windows."]],
+        [hit], [[hit["title"], body]],
         {"claims": [{"kind": "fact", "statement": "The paper proposes a candidate-window test.",
+                     "passage_id": 1, "excerpt_ids": [2]}]},
+        question=question,
+    )
+    other = {"reference": "zotero:P2", "title": "Another shift study",
+             "excerpt": "Another shift study\nWe compare a different monitoring method."}
+    cross_paper = _validated_answer(
+        [hit, other],
+        [[hit["title"], body], [other["title"], "We compare a different monitoring method."]],
+        {"claims": [{"kind": "fact",
+                     "statement": "Both A test for detecting shift and Another shift study propose the same solution.",
                      "passage_id": 1, "excerpt_ids": [2]}]},
         question=question,
     )
 
     assert title_only["status"] == "no_evidence"
     assert supported["status"] == "retrieved"
+    assert cross_paper["status"] == "no_evidence"
 
-    other = {
-        "reference": "zotero:DRIFT2", "title": "Another data drift study",
-        "excerpt": "Another data drift study\nWe compare a different monitoring method.",
-    }
-    cross_paper_claim = _validated_answer(
-        [hit, other],
-        [[hit["title"], "We propose a model-agnostic test for detecting data drift that evaluates candidate windows."],
-         [other["title"], "We compare a different monitoring method."]],
-        {"claims": [{"kind": "fact",
-                     "statement": "Both A test for detecting data drift and Another data drift study propose the same solution.",
+
+def test_unrequested_proposals_are_dropped_from_factual_answers():
+    hit = {"reference": "zotero:P1", "title": "Paper",
+           "excerpt": "Paper\nThe method needs no prior knowledge of the change rate."}
+    result = _validated_answer(
+        [hit], [["Paper", "The method needs no prior knowledge of the change rate."]],
+        {"claims": [{"kind": "proposal", "statement": "Use this method.",
                      "passage_id": 1, "excerpt_ids": [2]}]},
-        question=question,
+        question="¿Qué método sirve sin conocer la tasa de cambio?",
     )
-    assert cross_paper_claim["status"] == "no_evidence"
-
-
-def test_data_drift_method_answers_reject_concept_drift_algorithms_and_unquoted_methods():
-    question = "qué métodos concretos se mencionan para detectar data drift?"
-    concept_drift = {
-        "reference": "zotero:DDM", "title": "Concept Drift Detection Strategies",
-        "excerpt": "DDM monitors the binomial error rate.",
-    }
-    wrong_domain = _validated_answer(
-        [concept_drift], [["DDM monitors the binomial error rate."]],
-        {"claims": [{"kind": "fact", "statement": "DDM detects data drift by monitoring error rates.",
-                     "passage_id": 1, "excerpt_ids": [1]}]},
-        question=question,
-    )
-    ks_source = {
-        "reference": "zotero:KS", "title": "Understanding KS Tests for Data Drift",
-        "excerpt": "This approach is used to detect and monitor for data drift.",
-    }
-    unsupported_method = _validated_answer(
-        [ks_source], [["This approach is used to detect and monitor for data drift."]],
-        {"claims": [{"kind": "fact", "statement": "The KS test detects data drift.",
-                     "passage_id": 1, "excerpt_ids": [1]}]},
-        question=question,
-    )
-    assert wrong_domain["status"] == "no_evidence"
-    assert unsupported_method["status"] == "no_evidence"
-
-
-def test_factual_temporal_question_is_not_labeled_as_proposal_and_keeps_spanish_claim():
-    question = "¿Qué método sirve para detectar cambios sin conocer la escala temporal?"
-    hit = {
-        "reference": "zotero:ADWIN",
-        "title": "Adaptive Parameter-free Learning from Evolving Data Streams",
-        "excerpt": "Adaptive Parameter-free Learning from Evolving Data Streams\n"
-                   "ADWIN does not need any prior knowledge of how fast or how often the data stream changes.",
-    }
-    excerpts = [[hit["title"],
-                 "ADWIN does not need any prior knowledge of how fast or how often the data stream changes."]]
-    hallucinated_kind = _validated_answer(
-        [hit], excerpts,
-        {"claims": [{"kind": "proposal",
-                     "statement": "ADWIN is an appropriate method without knowing the temporal scale.",
-                     "passage_id": 1, "excerpt_ids": [2]}]},
-        question=question,
-    )
-    assert hallucinated_kind["status"] == "no_evidence"
-
-    targeted = _add_targeted_source_claims(question, [hit], excerpts, {"claims": []})
-    supported = _validated_answer([hit], excerpts, targeted, question=question)
-    assert supported["status"] == "retrieved"
-    assert "escala temporal" in supported["answer"]
-
-
-def test_targeted_answer_preserves_pending_independent_evaluation_as_a_plan():
-    question = "¿Qué exactitud obtuvo el clasificador y qué evaluación queda pendiente?"
-    hit = {
-        "reference": "code:memoria.tex", "title": "memoria.tex",
-        "excerpt": "memoria.tex\nQueda pendiente evaluar el clasificador con un conjunto independiente.",
-    }
-    excerpts = [["memoria.tex", "Queda pendiente evaluar el clasificador con un conjunto independiente."]]
-    response = _add_targeted_source_claims(question, [hit], excerpts, {"claims": []})
-    answer = _validated_answer([hit], excerpts, response, question=question)
-    assert answer["status"] == "retrieved"
-    assert any(claim["kind"] == "plan" for claim in answer["claims"])
-    assert "conjunto independiente" in answer["answer"]
-
-
-def test_followup_with_zotero_key_lists_methods_from_that_article_only(tmp_path):
-    title = "Which test is the best We compared 5 methods to detect data drift on large datasets"
-    passage = "\n\n".join([
-        title,
-        "We picked five popular statistical tests and metrics for detecting data drift.",
-        "Here is the list of statistical tests we've played with:",
-        "Kolmogorov-Smirnov test",
-        "Population Stability Index (PSI)",
-        "Wasserstein distance (Earth-Mover distance)",
-        "Kullback-Leibler divergence",
-        "Jensen-Shannon distance",
-    ])
-    rows = [
-        {"reference": "zotero:RL7G284K", "title": title, "coverage": "full_text",
-         "item_type": "webpage", "word_offset": 581, "text": passage},
-        {"reference": "notes:concepts drifts.md", "title": "Data drift vs concept drift",
-         "word_offset": 1, "text": "Data drift can use KS, PSI and autoencoders."},
-    ]
-    index_path = tmp_path / "local-index.json"
-    index_path.write_text(json.dumps({"passages": rows}), encoding="utf-8")
-    backend = LocalResearch(
-        Config(backend_type="ollama", backend_url="http://ollama.test"),
-        index_path, client=None,
-    )
-    question = "Antes me dijiste [2] zotero:RL7G284K, ¿cuáles son los 5 métodos de data drift que se comparan?"
-
-    result = backend.ask("workspace", question)
-
-    assert result["status"] == "retrieved"
-    assert len(result["evidence"]) == 1
-    assert result["evidence"][0]["reference"] == "zotero:RL7G284K"
-    assert result["evidence"][0]["item_type"] == "webpage"
-    assert "página web" in result["answer"].casefold()
-    for method in (
-        "Kolmogorov-Smirnov", "Population Stability Index", "Wasserstein",
-        "Kullback-Leibler", "Jensen-Shannon",
-    ):
-        assert method in result["answer"]
+    assert result["status"] == "no_evidence"
 
 
 def test_explicit_zotero_scope_requires_one_unambiguous_item_key():
-    one_key = "Compare zotero:RL7G284K with zotero://select/library/items/RL7G284K."
-    two_keys = "Compare zotero:RL7G284K with zotero:5NEL7SNW."
+    one_key = "Compare zotero:AAAA1111 with zotero://select/library/items/AAAA1111."
+    two_keys = "Compare zotero:AAAA1111 with zotero:BBBB2222."
 
-    assert _explicit_zotero_reference(one_key).group(1) == "RL7G284K"
+    assert _explicit_zotero_reference(one_key).group(1) == "AAAA1111"
     assert _explicit_zotero_reference(two_keys) is None
 
 
 def test_followup_with_unknown_zotero_key_does_not_fall_back_to_general_sources(tmp_path):
-    rows = [
-        {"reference": "zotero:5NEL7SNW", "title": "What is data drift?",
-         "coverage": "full_text", "word_offset": 1,
-         "text": "Wasserstein, Jensen-Shannon and PSI are common distance metrics."},
-    ]
-    index_path = tmp_path / "local-index.json"
-    index_path.write_text(json.dumps({"passages": rows}), encoding="utf-8")
-    backend = LocalResearch(
-        Config(backend_type="ollama", backend_url="http://ollama.test"),
-        index_path, client=None,
-    )
+    backend = _index_backend(tmp_path, [
+        {"reference": "zotero:BBBB2222", "title": "Distances",
+         "text": "Wasserstein and PSI are common distance metrics."},
+    ])
 
-    result = backend.ask(
-        "workspace",
-        "Antes me dijiste zotero:ZZZZ9999, ¿cuáles son los 5 métodos que se comparan?",
-    )
+    result = backend.ask("workspace", "Antes me dijiste zotero:ZZZZ9999, ¿qué métodos se comparan?")
 
     assert result["status"] == "no_evidence"
     assert result["evidence"] == []
 
 
-def test_any_explicit_zotero_key_scopes_non_list_followups_to_that_source(tmp_path):
-    rows = [
-        {"reference": "zotero:RL7G284K", "title": "Which test is the best?",
-         "coverage": "full_text", "item_type": "webpage", "word_offset": 1,
+def test_any_explicit_zotero_key_scopes_the_answer_to_that_source(tmp_path):
+    backend = _index_backend(tmp_path, [
+        {"reference": "zotero:AAAA1111", "title": "Which test is best?", "item_type": "webpage",
          "text": "KL divergence is one of the methods compared in this article."},
-        {"reference": "zotero:5NEL7SNW", "title": "What is data drift?",
-         "coverage": "full_text", "item_type": "webpage", "word_offset": 1,
-         "text": "Wasserstein distance is commonly used for data drift."},
-    ]
-    index_path = tmp_path / "local-index.json"
-    index_path.write_text(json.dumps({"passages": rows}), encoding="utf-8")
-    backend = LocalResearch(
-        Config(backend_type="ollama", backend_url="http://ollama.test"),
-        index_path, client=None,
-    )
+        {"reference": "zotero:BBBB2222", "title": "Distances", "item_type": "webpage",
+         "text": "Wasserstein distance is commonly used."},
+    ])
     observed = {}
 
     def answer(question, hits, **kwargs):
         observed["references"] = [hit["reference"] for hit in hits]
-        return {"status": "retrieved", "answer": "KL is compared.",
-                "evidence": hits, "claims": []}
+        return {"status": "retrieved", "answer": "KL is compared.", "evidence": hits, "claims": []}
 
     backend._answer = answer
-    result = backend.ask("workspace", "En zotero:RL7G284K, ¿qué dice sobre KL?")
+    result = backend.ask("workspace", "En zotero:AAAA1111, ¿qué dice sobre KL?")
 
     assert result["status"] == "retrieved"
-    assert observed["references"] == ["zotero:RL7G284K"]
+    assert observed["references"] == ["zotero:AAAA1111"]
 
 
-def test_explicit_zotero_key_answers_default_test_from_its_exact_recommendation(tmp_path):
-    rows = [
-        {"reference": "zotero:RL7G284K", "title": "Which test is the best?",
-         "coverage": "full_text", "item_type": "webpage", "word_offset": 2901,
-         "text": "KL is a good default test to detect drift in larger datasets. "
-                 "Its score is asymmetric and is not a distance metric."},
-        {"reference": "zotero:5NEL7SNW", "title": "What is data drift?",
-         "coverage": "full_text", "item_type": "webpage", "word_offset": 1,
-         "text": "Wasserstein distance is commonly used for data drift."},
-    ]
-    index_path = tmp_path / "local-index.json"
-    index_path.write_text(json.dumps({"passages": rows}), encoding="utf-8")
-    backend = LocalResearch(
-        Config(backend_type="ollama", backend_url="http://ollama.test"),
-        index_path, client=None,
+def test_source_code_contains_no_pilot_corpus_rules():
+    """Guard against overfitting: product code must stay corpus agnostic."""
+    forbidden = (
+        "adwin", "bifet", "gavalda", "rl7g284k", "5nel7snw", "2718", "memoria.tex",
+        "evaluacion.py", "concepts drifts", "hat-inc", "sea concepts", "kullback",
+        "data drift", "ochenta por ciento",
     )
-
-    result = backend.ask(
-        "workspace",
-        "En zotero:RL7G284K, ¿qué test recomienda como opción por defecto para datasets grandes?",
-    )
-
-    assert result["status"] == "retrieved"
-    assert len(result["evidence"]) == 1
-    assert result["evidence"][0]["reference"] == "zotero:RL7G284K"
-    assert "página web" in result["answer"].casefold()
-    assert "KL" in result["answer"]
-    assert "por defecto" in result["answer"]
+    root = Path(__file__).resolve().parents[1] / "src" / "research_rag"
+    offenders = []
+    for path in root.rglob("*.py"):
+        if path.name == "benchmarks.py":
+            continue
+        text = path.read_text(encoding="utf-8").casefold()
+        offenders.extend(f"{path.name}: {term}" for term in forbidden if term in text)
+    assert offenders == []

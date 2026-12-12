@@ -1,0 +1,3 @@
+# Keep the frozen checksums independent of core.autocrlf.
+questions.json -text
+claims.json -text

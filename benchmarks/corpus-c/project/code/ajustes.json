@@ -1,0 +1,7 @@
+{
+  "semilla": 318,
+  "dias_simulados": 365,
+  "incremento_ug_m3": 10,
+  "rezagos_dias": [0, 2, 5],
+  "grados_libertad_tiempo": 6
+}

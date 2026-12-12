@@ -12,6 +12,7 @@ import json
 import re
 import sqlite3
 import tarfile
+import time
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -208,7 +209,44 @@ def load_scifact_training_claims(cache_dir: Path) -> list[dict]:
     return rows
 
 
-def evaluate_scifact_retrieval(claims: list[dict], documents: list, retrieve, *, limit: int = 5) -> dict:
+class RerankedRetriever:
+    """Rerank a first-stage retriever's top ``depth`` hits with a cross-encoder.
+
+    Records per-query wall time so benchmarks can report reranking latency.
+    """
+
+    def __init__(self, retriever, reranker, *, depth: int = 30):
+        self.retriever = retriever
+        self.reranker = reranker
+        self.depth = depth
+        self.seconds: list[float] = []
+
+    def __call__(self, query: str, *, limit: int = 5) -> list[dict]:
+        hits = self.retriever(query, limit=max(limit, self.depth))
+        if not hits:
+            return []
+        start = time.perf_counter()
+        scores = self.reranker.score(query, [f"{hit['title']}\n{hit['excerpt']}" for hit in hits])
+        self.seconds.append(time.perf_counter() - start)
+        for hit, score in zip(hits, scores, strict=True):
+            hit["rerank_score"] = round(float(score), 4)
+        order = sorted(range(len(hits)), key=lambda i: (-scores[i], -hits[i]["score"], i))
+        return [hits[i] for i in order][:limit]
+
+    def stats(self) -> dict:
+        timings = sorted(self.seconds)
+        if not timings:
+            return {"rerank_queries": 0}
+        return {
+            "rerank_queries": len(timings),
+            "rerank_seconds_mean": round(sum(timings) / len(timings), 4),
+            "rerank_seconds_p50": round(timings[len(timings) // 2], 4),
+            "rerank_seconds_max": round(timings[-1], 4),
+        }
+
+
+def evaluate_scifact_retrieval(claims: list[dict], documents: list, retrieve, *, limit: int = 5,
+                               score_scope: str | None = None) -> dict:
     """Measure retrieval against annotated SciFact dev evidence abstracts."""
     cases = []
     for row in claims:
@@ -234,7 +272,7 @@ def evaluate_scifact_retrieval(claims: list[dict], documents: list, retrieve, *,
         "evidence_labeled_cases": len(cases),
         "unanswerable_claims_excluded": len(claims) - len(cases),
         "corpus_documents": len(documents),
-        "score_scope": "BM25 lexical retrieval over the official SciFact abstract corpus",
+        "score_scope": score_scope or "BM25 lexical retrieval over the official SciFact abstract corpus",
     })
     return report
 
@@ -516,9 +554,10 @@ def evaluate_scifact_product_answers(
     import tempfile
 
     from research_rag.local import LocalResearch, _VERIFY_CONTEXT_PASSAGES
+    from research_rag.nli import configured_nli_name
 
     selected = _stratified_claim_slice(claims, max_cases, skip_cases)
-    engine = LocalResearch(config, Path(tempfile.gettempdir()) / "research-rag-sci-fact-no-index.json", client)
+    engine = LocalResearch(config, Path(tempfile.gettempdir()) / "research-rag-sci-fact-no-index" / "index.db", client)
     retrieval_limit = min(limit, _VERIFY_CONTEXT_PASSAGES)
 
     def controlled_search(query, *, limit=10, source_type=None, extra_passages=0):
@@ -559,11 +598,18 @@ def evaluate_scifact_product_answers(
             "citation_hit": bool(set(cited_refs) & gold_refs),
             "correct": predicted == gold_verdict,
         })
-    return _scifact_answer_metrics(
-        rows, config.chat_model,
+    report = _scifact_answer_metrics(
+        rows, config.generation_model or config.chat_model,
         retrieval_evidence_recall_at_k=_retrieval_recall(rows),
         limit=retrieval_limit, benchmark="SciFact full product answer + citation audit",
     )
+    nli_device = getattr(engine.nli_scorer, "device", None)
+    report.update(
+        nli_requested=configured_nli_name(config),
+        nli_model=getattr(engine.nli_scorer, "name", "none") if nli_device else "none",
+        nli_device=nli_device,
+    )
+    return report
 
 
 def _stratified_claim_slice(claims: list[dict], maximum: int, skip: int) -> list[dict]:

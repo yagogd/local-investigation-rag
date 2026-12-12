@@ -1,0 +1,87 @@
+% Capítulo 3 del TFM: borrador (versión del 2026-12-02)
+\chapter{Metodología y resultados preliminares}
+\label{cap:metodologia}
+
+\section{Planteamiento}
+
+El objetivo de este trabajo es construir un asistente que responda preguntas
+sobre la normativa académica de la universidad citando el fragmento exacto del
+reglamento. Siguiendo el esquema de generación aumentada con recuperación
+\cite{lewis2020rag}, el sistema se divide en un recuperador, que selecciona
+fragmentos del reglamento, y un generador, que redacta la respuesta a partir de
+ellos. Este capítulo se centra en el recuperador.
+
+\section{Recuperadores evaluados}
+
+\subsection{BM25}
+Como línea base usamos BM25 con $k_1=0.9$ y $b=0.4$. La elección no es
+arbitraria: en la evaluación zero-shot de BEIR, BM25 resulta ser una línea base
+robusta que muchos modelos neuronales no consiguen superar fuera de su dominio
+de entrenamiento \cite{thakur2021beir}.
+
+\subsection{Recuperador denso}
+El recuperador denso es un bi-encoder que codifica por separado preguntas y
+fragmentos y los compara mediante producto escalar. Lo entrenamos con negativos
+in-batch y un negativo difícil extraído de BM25, tal como proponen
+\citet{karpukhin2020dpr}, quienes muestran que un recuperador denso supera a
+BM25 entre 9 y 19 puntos absolutos de precisión top-20 en preguntas de dominio
+abierto.
+
+Antes del ajuste supervisado aplicamos un pre-entrenamiento contrastivo sin
+etiquetas en el que los pares positivos se obtienen recortando dos fragmentos
+aleatorios del mismo documento. Entrenar así un recuperador denso, sin ninguna
+pregunta anotada, permite superar a BM25 en la mayoría de conjuntos de BEIR en
+términos de Recall@100.
+
+\subsection{Fusión y reranking}
+Los rankings de BM25 y del recuperador denso se combinan con Reciprocal Rank
+Fusion ($k=60$). Como segunda fase probamos un reranking que compara cada token
+de la pregunta con todos los tokens del fragmento y suma las similitudes
+máximas \cite{khattab2020colbert}.
+
+\subsection{Generación}
+Para el generador consideramos dos diseños. En el primero, propio de RAG, el
+codificador de documentos se ajusta conjuntamente con el generador y el índice
+se reconstruye periódicamente durante el fine-tuning \cite{lewis2020rag}. En el
+segundo, cada pasaje se codifica de forma independiente y el decodificador
+atiende a la concatenación de todos ellos, de modo que el coste crece
+linealmente con el número de pasajes.
+
+\section{Resultados preliminares}
+
+La Tabla~\ref{tab:prelim} resume los resultados sobre las 312 preguntas de
+prueba de FAQ-UNI. Para los modelos entrenados se indica la media de tres
+semillas (13, 42 y 2024).
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lccc}
+\hline
+Sistema & Recall@10 & MRR@10 & nDCG@10 \\
+\hline
+BM25 & 0.712 & 0.534 & 0.571 \\
+Denso zero-shot & 0.648 & 0.471 & 0.509 \\
+Denso ajustado & 0.783 & 0.601 & 0.633 \\
+Híbrido RRF & 0.825 & 0.648 & 0.679 \\
+\hline
+\end{tabular}
+\caption{Resultados preliminares en FAQ-UNI (test).}
+\label{tab:prelim}
+\end{table}
+
+El híbrido mejora en 11,4 puntos de MRR@10 a BM25. El modelo denso sin ajustar
+queda por debajo de BM25, lo que coincide con la idea de que los recuperadores
+densos generalizan mal a dominios nuevos sin datos de entrenamiento.
+
+Al pasar al generador hemos observado que los modelos de lenguaje aprovechan
+peor la información cuando el fragmento relevante queda en mitad de un contexto
+largo que cuando aparece al principio o al final.
+
+\section{Trabajo pendiente}
+
+\begin{itemize}
+  \item Repetir el reranking token a token con las tres semillas (ahora solo la 42).
+  \item Medir latencia por consulta en el portátil del laboratorio.
+  \item Evaluar la calidad de las respuestas generadas con citas literales.
+  \item Redactar el capítulo de estado del arte.
+\end{itemize}

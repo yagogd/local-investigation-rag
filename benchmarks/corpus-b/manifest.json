@@ -1,0 +1,257 @@
+{
+  "corpus": "corpus-b",
+  "topic": "Retrieval-augmented generation and dense passage retrieval",
+  "created": "2026-12-10",
+  "license_note": "PDFs are not redistributed; they are downloaded from arXiv by fetch.py. Each paper keeps its own arXiv license.",
+  "papers": [
+    {
+      "arxiv_id": "2004.04906",
+      "version": "v3",
+      "file": "2004.04906.pdf",
+      "title": "Dense Passage Retrieval for Open-Domain Question Answering",
+      "authors": [
+        "Karpukhin, Vladimir",
+        "Oğuz, Barlas",
+        "Min, Sewon",
+        "Lewis, Patrick",
+        "Wu, Ledell",
+        "Edunov, Sergey",
+        "Chen, Danqi",
+        "Yih, Wen-tau"
+      ],
+      "year": 2020,
+      "abs_url": "https://arxiv.org/abs/2004.04906v3",
+      "pdf_url": "https://arxiv.org/pdf/2004.04906v3",
+      "sha256": "3e67fc1a9977715acf722d85f0b7d124b03715e975f6310a4d6c12094190912f",
+      "bytes": 383508
+    },
+    {
+      "arxiv_id": "2005.11401",
+      "version": "v4",
+      "file": "2005.11401.pdf",
+      "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+      "authors": [
+        "Lewis, Patrick",
+        "Perez, Ethan",
+        "Piktus, Aleksandra",
+        "Petroni, Fabio",
+        "Karpukhin, Vladimir",
+        "Goyal, Naman",
+        "Küttler, Heinrich",
+        "Lewis, Mike",
+        "Yih, Wen-tau",
+        "Rocktäschel, Tim",
+        "Riedel, Sebastian",
+        "Kiela, Douwe"
+      ],
+      "year": 2020,
+      "abs_url": "https://arxiv.org/abs/2005.11401v4",
+      "pdf_url": "https://arxiv.org/pdf/2005.11401v4",
+      "sha256": "23e3249e9a1e75418d82efecab0ea8c4d033b89c93742f63208d47ce01f21233",
+      "bytes": 885323
+    },
+    {
+      "arxiv_id": "2002.08909",
+      "version": "v1",
+      "file": "2002.08909.pdf",
+      "title": "REALM: Retrieval-Augmented Language Model Pre-Training",
+      "authors": [
+        "Guu, Kelvin",
+        "Lee, Kenton",
+        "Tung, Zora",
+        "Pasupat, Panupong",
+        "Chang, Ming-Wei"
+      ],
+      "year": 2020,
+      "abs_url": "https://arxiv.org/abs/2002.08909v1",
+      "pdf_url": "https://arxiv.org/pdf/2002.08909v1",
+      "sha256": "0ec1a7ab3de5514c6d3baa8af0322816d4ee7cd4c14b9f2c450cbc9da9e6b363",
+      "bytes": 419037
+    },
+    {
+      "arxiv_id": "2004.12832",
+      "version": "v2",
+      "file": "2004.12832.pdf",
+      "title": "ColBERT: Efficient and Effective Passage Search via Contextualized Late Interaction over BERT",
+      "authors": [
+        "Khattab, Omar",
+        "Zaharia, Matei"
+      ],
+      "year": 2020,
+      "abs_url": "https://arxiv.org/abs/2004.12832v2",
+      "pdf_url": "https://arxiv.org/pdf/2004.12832v2",
+      "sha256": "2e487d9b96e3c2e5e286d843e98a066adc0442faa3a6e8ddbd1771221bf9ae14",
+      "bytes": 4918165
+    },
+    {
+      "arxiv_id": "2007.01282",
+      "version": "v2",
+      "file": "2007.01282.pdf",
+      "title": "Leveraging Passage Retrieval with Generative Models for Open Domain Question Answering",
+      "authors": [
+        "Izacard, Gautier",
+        "Grave, Edouard"
+      ],
+      "year": 2020,
+      "abs_url": "https://arxiv.org/abs/2007.01282v2",
+      "pdf_url": "https://arxiv.org/pdf/2007.01282v2",
+      "sha256": "f1ee7e927c3fb31beb2146f8c205692a91b40dadd65d80e025c6686e4d430953",
+      "bytes": 326612
+    },
+    {
+      "arxiv_id": "2104.08663",
+      "version": "v4",
+      "file": "2104.08663.pdf",
+      "title": "BEIR: A Heterogenous Benchmark for Zero-shot Evaluation of Information Retrieval Models",
+      "authors": [
+        "Thakur, Nandan",
+        "Reimers, Nils",
+        "Rücklé, Andreas",
+        "Srivastava, Abhishek",
+        "Gurevych, Iryna"
+      ],
+      "year": 2021,
+      "abs_url": "https://arxiv.org/abs/2104.08663v4",
+      "pdf_url": "https://arxiv.org/pdf/2104.08663v4",
+      "sha256": "1925755aeb627123d1a63c66f02e5aa2432f7e92751a02bea7c8c3b6bbb6ec33",
+      "bytes": 2094824
+    },
+    {
+      "arxiv_id": "2112.09118",
+      "version": "v4",
+      "file": "2112.09118.pdf",
+      "title": "Unsupervised Dense Information Retrieval with Contrastive Learning",
+      "authors": [
+        "Izacard, Gautier",
+        "Caron, Mathilde",
+        "Hosseini, Lucas",
+        "Riedel, Sebastian",
+        "Bojanowski, Piotr",
+        "Joulin, Armand",
+        "Grave, Edouard"
+      ],
+      "year": 2021,
+      "abs_url": "https://arxiv.org/abs/2112.09118v4",
+      "pdf_url": "https://arxiv.org/pdf/2112.09118v4",
+      "sha256": "7407131fd633561d8eab8701e43ca81061960b6642ae180eb86a3f367b2b8408",
+      "bytes": 686136
+    },
+    {
+      "arxiv_id": "2212.10496",
+      "version": "v1",
+      "file": "2212.10496.pdf",
+      "title": "Precise Zero-Shot Dense Retrieval without Relevance Labels",
+      "authors": [
+        "Gao, Luyu",
+        "Ma, Xueguang",
+        "Lin, Jimmy",
+        "Callan, Jamie"
+      ],
+      "year": 2022,
+      "abs_url": "https://arxiv.org/abs/2212.10496v1",
+      "pdf_url": "https://arxiv.org/pdf/2212.10496v1",
+      "sha256": "dc0ae3c5584ed146beee122e6a9ad9c48547dde048d53e9be8435d8f1d354531",
+      "bytes": 424964
+    },
+    {
+      "arxiv_id": "2007.00808",
+      "version": "v2",
+      "file": "2007.00808.pdf",
+      "title": "Approximate Nearest Neighbor Negative Contrastive Learning for Dense Text Retrieval",
+      "authors": [
+        "Xiong, Lee",
+        "Xiong, Chenyan",
+        "Li, Ye",
+        "Tang, Kwok-Fung",
+        "Liu, Jialin",
+        "Bennett, Paul",
+        "Ahmed, Junaid",
+        "Overwijk, Arnold"
+      ],
+      "year": 2020,
+      "abs_url": "https://arxiv.org/abs/2007.00808v2",
+      "pdf_url": "https://arxiv.org/pdf/2007.00808v2",
+      "sha256": "3ffc05cd484c56e33fc8806b17df9607043b336dd5c6c6ede83cd87955d23f1f",
+      "bytes": 629958
+    },
+    {
+      "arxiv_id": "2310.11511",
+      "version": "v1",
+      "file": "2310.11511.pdf",
+      "title": "Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection",
+      "authors": [
+        "Asai, Akari",
+        "Wu, Zeqiu",
+        "Wang, Yizhong",
+        "Sil, Avirup",
+        "Hajishirzi, Hannaneh"
+      ],
+      "year": 2023,
+      "abs_url": "https://arxiv.org/abs/2310.11511v1",
+      "pdf_url": "https://arxiv.org/pdf/2310.11511v1",
+      "sha256": "d9eaa1398abac0df67a9d0933a5bf8b6d9d83d2e72da2a486073cd842dd52978",
+      "bytes": 1405127
+    },
+    {
+      "arxiv_id": "2112.04426",
+      "version": "v3",
+      "file": "2112.04426.pdf",
+      "title": "Improving language models by retrieving from trillions of tokens",
+      "authors": [
+        "Borgeaud, Sebastian",
+        "Mensch, Arthur",
+        "Hoffmann, Jordan",
+        "Cai, Trevor",
+        "Rutherford, Eliza",
+        "Millican, Katie",
+        "Driessche, George van den",
+        "Lespiau, Jean-Baptiste",
+        "Damoc, Bogdan",
+        "Clark, Aidan",
+        "Casas, Diego de Las",
+        "Guy, Aurelia",
+        "Menick, Jacob",
+        "Ring, Roman",
+        "Hennigan, Tom",
+        "Huang, Saffron",
+        "Maggiore, Loren",
+        "Jones, Chris",
+        "Cassirer, Albin",
+        "Brock, Andy",
+        "Paganini, Michela",
+        "Irving, Geoffrey",
+        "Vinyals, Oriol",
+        "Osindero, Simon",
+        "Simonyan, Karen",
+        "Rae, Jack W.",
+        "Elsen, Erich",
+        "Sifre, Laurent"
+      ],
+      "year": 2021,
+      "abs_url": "https://arxiv.org/abs/2112.04426v3",
+      "pdf_url": "https://arxiv.org/pdf/2112.04426v3",
+      "sha256": "1b3e89b589b73d51ca76cb7d98f22fa5438f8b13e05363613bc6b3199f9777f4",
+      "bytes": 1566448
+    },
+    {
+      "arxiv_id": "2307.03172",
+      "version": "v3",
+      "file": "2307.03172.pdf",
+      "title": "Lost in the Middle: How Language Models Use Long Contexts",
+      "authors": [
+        "Liu, Nelson F.",
+        "Lin, Kevin",
+        "Hewitt, John",
+        "Paranjape, Ashwin",
+        "Bevilacqua, Michele",
+        "Petroni, Fabio",
+        "Liang, Percy"
+      ],
+      "year": 2023,
+      "abs_url": "https://arxiv.org/abs/2307.03172v3",
+      "pdf_url": "https://arxiv.org/pdf/2307.03172v3",
+      "sha256": "653b29619eae2ae4b361d7bdcdc06db4bedcb1b0eabe31814036beca8c1af0b1",
+      "bytes": 747542
+    }
+  ]
+}

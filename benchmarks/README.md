@@ -41,6 +41,21 @@ python -m research_rag evaluate benchmarks/retrieval-holdout.json --lexical
 python -m research_rag evaluate benchmarks/retrieval-holdout.json
 ```
 
+## Release evaluations
+
+See the [0.2.0 report](../docs/release-0.2.0.md) for scores, limitations and
+reproduction steps. [Corpus C](corpus-c/README.md) is the independent test
+set for this release. Keep its questions and labels frozen.
+
+## Corpus B (development and regression testing)
+
+`corpus-b/` holds a second corpus on retrieval-augmented generation and dense
+retrieval: 12 arXiv papers fetched by script, plus a student's notes, code
+and thesis draft. It comes with a frozen labeled set of 53 questions. The set
+was originally independent. It subsequently informed calibration and
+development, so later runs are regression checks. See
+`corpus-b/README.md` for its rules, checksums and run instructions.
+
 ## Public and synthetic benchmarks
 
 Fetch and run the public benchmarks without writing labels:
@@ -248,3 +263,37 @@ always inspect the reported `per_class.count` before describing a run as
 balanced. For example, a train slice at offset 540 contained 15 SUPPORT, 15
 NOT_ENOUGH_INFO, and no CONTRADICT cases, so it is excluded from balanced
 comparison claims.
+
+
+### Abstention calibration
+
+`research-rag evaluate benchmarks/retrieval-dev.json > evaluation-dev.json` records
+retrieval signals and selective-prediction metrics. AURC is the empirical mean
+prefix risk, grouping equal confidence scores; risk counts an accepted query as
+wrong when its labeled retrieval fails, including unanswerable queries. The
+coverage table shows retained fraction, risk, and recall over answerable cases.
+Risk at 80% and 90% uses the first attainable coverage at or above the target.
+Only cases with a confidence score enter these curves; the scored and total counts
+are reported. Without a fitted model, reranker score, then dense similarity,
+is used as the available ranking signal. Abstention precision, recall and F1
+use unanswerability as the positive class and the actual final retrieval decision.
+For `--answers`, the same metrics use `no_evidence`, and citation false-positive
+rate is the fraction of unanswerable cases with returned citations or evidence;
+it does not assess semantic citation entailment.
+
+Fit on development data only, pairing output with the original labeled file:
+
+```sh
+python scripts/calibrate_abstention.py --dataset benchmarks/retrieval-dev.json evaluation-dev.json --max-fpr 0.1
+```
+
+The script verifies the dataset path and labels, uses deterministic stratified
+out-of-fold predictions to choose an empirical false-positive-rate threshold,
+and prints TOML for the optional `[retrieval.abstain_model]` configuration.
+It refuses frozen holdout paths. Keep the output and its source dataset together:
+the script cannot authenticate the provenance of an arbitrary copied JSON file.
+The out-of-fold FPR is an estimate, not a guarantee for the final refit or a new
+corpus. The model uses zero for unavailable signals. With no model configured,
+the legacy anchor filter and reranker floor remain active. With a model, fuzzy
+anchor coverage is a feature and specific unmatched names/codes still reject.
+Evaluate on frozen holdouts only after configuration is fixed; never tune on them.

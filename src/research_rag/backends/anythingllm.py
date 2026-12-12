@@ -128,8 +128,12 @@ class AnythingLLMBackend:
                 return workspace.get("slug")
         return None
 
-    def ask(self, workspace: str, question: str, *, source_type: str | None = None) -> dict:
+    def ask(
+        self, workspace: str, question: str, *, source_type: str | tuple[str, ...] | None = None,
+    ) -> dict:
         """Return a generated answer and the evidence retrieved by AnythingLLM."""
+        types = (source_type,) if isinstance(source_type, str) else source_type or ()
+        prefixes = tuple(f"{name}:" for name in types)
         slug = self._find_workspace_slug(workspace)
         if not slug:
             raise BackendError(f"Workspace '{workspace}' was not found. Run 'research-rag sync'.")
@@ -161,7 +165,7 @@ class AnythingLLMBackend:
             reference = source.get("docSource") or source.get("title")
             if not isinstance(reference, str) or not reference.strip():
                 continue
-            if source_type and not reference.startswith(f"{source_type}:"):
+            if prefixes and not reference.startswith(prefixes):
                 continue
             if isinstance(excerpt, str) and excerpt.strip():
                 evidence.append({

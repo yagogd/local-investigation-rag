@@ -1,0 +1,46 @@
+# Configuración de experimentos del TFM: recuperación híbrida sobre FAQ-UNI
+# (preguntas sobre normativa académica). Última revisión: 2026-11-27.
+
+dataset:
+  name: faq-uni
+  questions_test: 312
+  questions_train: 1150
+  chunk_words: 200        # tamaño de fragmento en palabras
+  chunk_overlap: 40       # solapamiento entre fragmentos consecutivos
+  total_chunks: 1480
+
+bm25:
+  k1: 0.9                 # saturación de frecuencia de término
+  b: 0.4                  # normalización por longitud del documento
+  stemmer: snowball-es
+  stopwords: es
+
+dense:
+  model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+  max_seq_len: 256
+  batch_size: 32          # negativos in-batch: B-1 negativos por pregunta
+  learning_rate: 2.0e-5
+  epochs: 3
+  temperature: 0.05
+  hard_negatives_per_query: 1   # un negativo extra sacado de BM25
+  seeds: [13, 42, 2024]
+
+augmentation:
+  # pares positivos no supervisados para el pre-entrenamiento contrastivo
+  crop_min_ratio: 0.1
+  crop_max_ratio: 0.5
+  token_deletion_prob: 0.1
+
+fusion:
+  method: rrf
+  rrf_k: 60
+  depth: 100              # candidatos por sistema antes de fusionar
+
+rerank:
+  enabled: false          # el reranking token a token es 4.1x más lento
+  candidates: 50
+
+evaluation:
+  cutoffs: [1, 5, 10]
+  primary_metric: mrr@10
+  output_dir: results

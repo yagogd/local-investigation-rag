@@ -12,6 +12,7 @@ from research_rag.util.gitignore import make_ignorer
 
 CODE_EXTENSIONS = {
     ".py",
+    ".r",
     ".js",
     ".ts",
     ".tsx",

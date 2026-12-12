@@ -373,3 +373,15 @@ def test_answer_evaluation_can_require_cross_source_citations_and_proposal_kind(
     report = evaluate_answers(lambda _: no_code, cases)
     assert report["passed"] == 0
     assert report["cases"][0]["missing_code"] is True
+
+
+def test_requested_types_detects_the_users_own_project_artifacts():
+    from research_rag.retrieval import _requested_types
+
+    assert "code" in _requested_types("Mi función make_pairs recorta texto, ¿de qué artículo sale?")
+    assert {"code", "notes"} <= _requested_types("Where in my project is the learning rate set?")
+    assert "code" in _requested_types("¿Coincide la nota con el fichero results.json?")
+    assert {"code", "notes"} <= _requested_types("My thesis draft says X. Does the paper agree?")
+    # A theory question that merely uses the word "function" is not about the user's code.
+    assert "code" not in _requested_types("¿Qué función de pérdida usa el recuperador denso?")
+    assert "code" not in _requested_types("Which loss function does the paper optimize?")

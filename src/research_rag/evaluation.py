@@ -1,8 +1,49 @@
 """Repeatable evaluation of retrieved references on labeled questions."""
 
-import re
-import unicodedata
 from collections.abc import Callable
+
+from research_rag.text import normalize_quote as _normalize, quote_in
+
+
+def abstention_metrics(labels, abstained):
+    """Precision and recall for unanswerable cases (positive = abstention)."""
+    tp = sum(not answerable and refused for answerable, refused in zip(labels, abstained))
+    fp = sum(answerable and refused for answerable, refused in zip(labels, abstained))
+    fn = sum(not answerable and not refused for answerable, refused in zip(labels, abstained))
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    return {"precision": round(precision, 4), "recall": round(recall, 4),
+            "f1": round(2 * precision * recall / (precision + recall), 4) if precision + recall else 0.0}
+
+
+def selective_metrics(cases):
+    """Empirical AURC: mean prefix risk; confidence ties are evaluated together."""
+    import math
+    rows = [c for c in cases if c.get("confidence") is not None]
+    if not rows:
+        return {"aurc": None, "risk_at_coverage": {}, "coverage_vs_recall": []}
+    rows.sort(key=lambda c: -c["confidence"])
+    groups = []
+    for row in rows:
+        if not groups or groups[-1][0]["confidence"] != row["confidence"]:
+            groups.append([])
+        groups[-1].append(row)
+    count = errors = found = 0
+    answerable = sum(bool(c["expected_references"]) for c in rows)
+    area = 0.0
+    table = []
+    for group in groups:
+        count += len(group)
+        errors += sum(not c["candidate_correct"] for c in group)
+        found += sum(bool(c["expected_references"]) and c["candidate_correct"] for c in group)
+        risk = errors / count
+        area += len(group) / len(rows) * risk
+        table.append({"threshold": group[0]["confidence"], "coverage": count / len(rows),
+                      "risk": risk, "recall": found / answerable if answerable else 0.0})
+    risk_at = {str(c): next((r["risk"] for r in table if r["coverage"] >= c), None)
+               for c in (0.8, 0.9)}
+    return {"aurc": area, "risk_at_coverage": risk_at, "coverage_vs_recall": table,
+            "scored_cases": len(rows), "total_cases": len(cases)}
 
 
 def evaluate_retrieval(
@@ -31,7 +72,21 @@ def evaluate_retrieval(
             for reference in [*expected, *forbidden]
         ):
             raise ValueError("Expected and forbidden references must be non-empty strings.")
-        references = [row["reference"] for row in retrieve(query)]
+        retrieved = retrieve(query)
+        debug = retrieved if isinstance(retrieved, dict) else {}
+        hits = debug.get("results", []) if debug else retrieved
+        references = [row["reference"] for row in hits]
+        trace = debug.get("trace", [])
+        candidates = [row["reference"] for row in trace] if trace else references
+        signals = debug.get("signals") or (hits[0].get("signals", {}) if hits else {})
+        confidence = debug.get("confidence") if debug else (hits[0].get("confidence") if hits else None)
+        if confidence is None:
+            confidence = signals.get("max_rerank_score")
+        if confidence is None:
+            confidence = signals.get("max_dense_similarity")
+        candidate_correct = ((set(expected).issubset(candidates[:limit]) if require_all_references
+                              else bool(set(candidates[:limit]).intersection(expected)))
+                             and not bool(set(candidates[:limit]).intersection(forbidden))) if expected else False
         unexpected = sorted(set(references).intersection(forbidden))
         rank = next((i for i, ref in enumerate(references, 1) if ref in expected), None)
         missing = sorted(set(expected) - set(references)) if require_all_references else []
@@ -41,6 +96,7 @@ def evaluate_retrieval(
         )
         results.append({
             "query": query,
+            "signals": signals, "confidence": confidence, "candidate_correct": candidate_correct,
             "expected_references": expected,
             "retrieved_references": references,
             "unexpected_references": unexpected,
@@ -71,6 +127,9 @@ def evaluate_retrieval(
             sum(not case["passed"] for case in unanswerable) / len(unanswerable), 4
         ) if unanswerable else 0.0,
         "unexpected_reference_count": false_references,
+        "selective_prediction": selective_metrics(results),
+        "abstention": abstention_metrics([bool(c["expected_references"]) for c in results],
+                                         [not c["retrieved_references"] for c in results]),
         "cases": results,
     }
 
@@ -150,7 +209,7 @@ def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
             for phrase in required
             if not any(
                 item.get("reference") == reference
-                and _normalize(phrase) in _normalize(item.get("excerpt", ""))
+                and quote_in(phrase, item.get("excerpt", ""))
                 for item in cited_evidence
             )
         ]
@@ -165,7 +224,7 @@ def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
                 and 1 <= claim["citation"] <= len(evidence)
                 and evidence[claim["citation"] - 1].get("reference") == reference
                 and isinstance(evidence[claim["citation"] - 1].get("excerpt"), str)
-                and _normalize(phrase) in _normalize(evidence[claim["citation"] - 1]["excerpt"])
+                and quote_in(phrase, evidence[claim["citation"] - 1]["excerpt"])
                 for claim in claims
             )
         ]
@@ -197,6 +256,7 @@ def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
         )
         results.append({
             "query": query, "passed": passed, "status": answer.get("status"),
+            "answerable": bool(references), "has_citations": bool(citation_indexes or evidence),
             "matched_references": sorted(matched), "missing_references": missing_references,
             "unexpected_references": unexpected,
             "missing_claim_kinds": missing_claim_kinds, "missing_phrases": missing,
@@ -227,12 +287,10 @@ def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
             "evidence_phrase_support": rate(evidence_labeled, "evidence_phrase_support"),
             "abstention_accuracy": rate(unanswerable, "abstention_correct"),
             "unanswerable_cases": len(unanswerable),
+            "abstention": abstention_metrics([c["answerable"] for c in results],
+                                             [c["status"] == "no_evidence" for c in results]),
+            "citation_false_positive_rate": (sum(c["has_citations"] for c in unanswerable) / len(unanswerable)
+                                              if unanswerable else None),
         },
         "cases": results,
     }
-
-
-def _normalize(text: str) -> str:
-    normalized = unicodedata.normalize("NFKC", text).casefold().replace(r"\%", "%")
-    normalized = normalized.translate(str.maketrans({"–": "-", "—": "-", "‐": "-", "‑": "-"}))
-    return re.sub(r"\s+", "", normalized)

@@ -12,10 +12,30 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - run: python -m pip install -e ".[dev]"
-      - run: python -m pytest
+      - run: python -m pip check
+      - run: research-rag --version
+      - run: python -m pytest -ra
+
+  wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip wheel --no-deps . -w dist
+      - run: python -m pip install dist/*.whl
+      - run: |
+          cd "$RUNNER_TEMP"
+          research-rag --help
+          python -c "from research_rag import __version__; from importlib.metadata import version; assert __version__ == version('research-rag')"
+          python -c "from importlib.resources import files; root = files('research_rag'); assert all((root / p).is_file() for p in ['abstention_presets.json', 'web/index.html', 'web/app.js', 'web/style.css', 'web/viewer.js', 'web/viewer.html'])"

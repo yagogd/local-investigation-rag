@@ -1,0 +1,260 @@
+{
+  "corpus": "corpus-c",
+  "topic": "Contaminación atmosférica urbana y salud respiratoria",
+  "created": "2026-12-11",
+  "license_note": "PDFs are not redistributed; fetch.py downloads them from open-access publishers. Each paper keeps its own Creative Commons license.",
+  "papers": [
+    {
+      "file": "c01.pdf",
+      "language": "es",
+      "title": "Contaminación Atmosférica, Morbilidad y Mortalidad en la ciudad de Albacete (Año 2005)",
+      "authors": [
+        "Mª Jesús López Gigosos"
+      ],
+      "year": 2009,
+      "journal": "Revista Clínica de Medicina de Familia",
+      "doi": "10.4321/s1699-695x2009000300004",
+      "url": "https://doi.org/10.4321/s1699-695x2009000300004",
+      "pdf_url": "https://scielo.isciii.es/pdf/albacete/v2n8/original3.pdf",
+      "license": "CC BY-NC 3.0",
+      "sha256": "1c12d56a7f4c4f251071241b84814c92d11195fb657b8d10f64595bf6bbd2868",
+      "bytes": 210453,
+      "license_source": "https://scielo.isciii.es/scielo.php?script=sci_arttext&pid=S1699-695X2009000300004",
+      "license_note": "SciELO's archived article links CC BY-NC 3.0. The current journal policy describes CC BY-NC-ND."
+    },
+    {
+      "file": "c02.pdf",
+      "language": "es",
+      "title": "Relación de PM2,5 y Enfermedad Respiratoria Aguda en un territorio de Colombia: Modelos Aditivos Generalizados",
+      "authors": [
+        "Hugo Grisales-Romero",
+        "Nora Montealegre",
+        "Juan Gabriel Piñeros",
+        "Dorian Ospina",
+        "Emmanuel Nieto"
+      ],
+      "year": 2022,
+      "journal": "Universidad y Salud",
+      "doi": "10.22267/rus.222401.256",
+      "url": "https://doi.org/10.22267/rus.222401.256",
+      "pdf_url": "https://revistas.udenar.edu.co/index.php/usalud/article/download/6337/7870",
+      "license": "CC BY-NC 4.0",
+      "sha256": "a91e4b59d93511f2668d6aeddd0c2610ba7d93d2356608f3fc8374f34999b8c7",
+      "bytes": 479799,
+      "license_source": "https://revistas.udenar.edu.co/index.php/usalud/article/download/6337/7870"
+    },
+    {
+      "file": "c03.pdf",
+      "language": "es",
+      "title": "Material particulado y gases contaminantes en la comuna de El Bosque ¿cuánto influyen en la cantidad de consultas por enfermedades respiratorias?",
+      "authors": [
+        "Gloria Henríquez",
+        "Claudio Urrea"
+      ],
+      "year": 2017,
+      "journal": "Revista Médica de Chile",
+      "doi": "10.4067/s0034-98872017001101371",
+      "url": "https://doi.org/10.4067/s0034-98872017001101371",
+      "pdf_url": "https://scielo.conicyt.cl/pdf/rmc/v145n11/0034-9887-rmc-145-11-1371.pdf",
+      "license": "CC BY",
+      "sha256": "3dde5e27a0b6a4b91db6ae9f902cc54cbcfd8ae666481e5094071185598e4b65",
+      "bytes": 175974,
+      "license_source": "https://www.scielo.cl/scielo.php?script=sci_arttext&pid=S0034-98872017001101371",
+      "license_note": "The article notice names CC BY without a version."
+    },
+    {
+      "file": "c04.pdf",
+      "language": "es",
+      "title": "Exceso de morbilidad respiratoria en niños y adultos mayores en una comuna de Santiago con alta contaminación atmosférica por partículas",
+      "authors": [
+        "María José Prieto C",
+        "Pedro Mancilla F",
+        "Pedro Astudillo O",
+        "Álvaro Reyes P",
+        "Oscar Román A"
+      ],
+      "year": 2007,
+      "journal": "Revista Médica de Chile",
+      "doi": "10.4067/s0034-98872007000200012",
+      "url": "https://doi.org/10.4067/s0034-98872007000200012",
+      "pdf_url": "https://www.scielo.cl/pdf/rmc/v135n2/art12.pdf",
+      "license": "CC BY 4.0",
+      "sha256": "0547f3c4b2c733607205fd2db3731400403e36dfec8a2fefe5a11fd2572d94c7",
+      "bytes": 93132,
+      "license_source": "https://www.scielo.cl/scielo.php?script=sci_arttext&pid=S0034-98872007000200012"
+    },
+    {
+      "file": "c05.pdf",
+      "language": "es",
+      "title": "Contaminación aérea y sus efectos en la salud",
+      "authors": [
+        "Manuel Oyarzún G"
+      ],
+      "year": 2010,
+      "journal": "Revista Chilena de Enfermedades Respiratorias",
+      "doi": "10.4067/s0717-73482010000100004",
+      "url": "https://doi.org/10.4067/s0717-73482010000100004",
+      "pdf_url": "https://www.scielo.cl/pdf/rcher/v26n1/art04.pdf",
+      "license": "CC BY-NC 4.0",
+      "sha256": "1803d749c4d458caaa194baee2e2cc96d001d993757b454cf816a3a407961ef1",
+      "bytes": 566321,
+      "license_source": "https://www.scielo.cl/scielo.php?script=sci_arttext&pid=S0717-73482010000100004"
+    },
+    {
+      "file": "c06.pdf",
+      "language": "es",
+      "title": "Impacto del Material Particulado aéreo (MP2,5) sobre las hospitalizaciones por enfermedades respiratorias en niños: estudio caso-control alterno",
+      "authors": [
+        "Patricia Matus Correa",
+        "Manuel Oyarzún G"
+      ],
+      "year": 2019,
+      "journal": "Revista Chilena de Pediatría",
+      "doi": "10.32641/rchped.v90i2.750",
+      "url": "https://doi.org/10.32641/rchped.v90i2.750",
+      "pdf_url": "https://www.revistachilenadepediatria.cl/index.php/rchped/article/download/750/1085",
+      "license": "CC BY",
+      "sha256": "0d22ac94bd2a69eac548e87907b87e79881fb3295082288a1a14a1ca891c7925",
+      "bytes": 344100,
+      "license_source": "https://andespediatrica.cl/index.php/rchped/editorialPolicies",
+      "license_note": "SciELO's article notice names Creative Commons without specifying the variant. The publisher identifies CC BY. The archived PDF carries the original Rev Chil Pediatr DOI."
+    },
+    {
+      "file": "c07.pdf",
+      "language": "es",
+      "title": "Analítica de datos: incidencia de la contaminación ambiental en la salud pública en Medellín (Colombia)",
+      "authors": [
+        "Juan Sebastián Parra-Sánchez",
+        "Ana Isabel Oviedo Carrascal",
+        "Ferney Orlando Amaya-Fernández"
+      ],
+      "year": 2020,
+      "journal": "Revista de Salud Pública",
+      "doi": "10.15446/rsap.v22n6.78985",
+      "url": "https://doi.org/10.15446/rsap.v22n6.78985",
+      "pdf_url": "https://revistas.unal.edu.co/index.php/revsaludpublica/article/download/78985/85528",
+      "license": "CC BY 4.0",
+      "sha256": "2a876505e1582dc628b16241b4dd12dcba6e2a2c92587398e65141f2a0c54585",
+      "bytes": 398577,
+      "license_source": "https://revistas.unal.edu.co/index.php/revsaludpublica/article/view/78985"
+    },
+    {
+      "file": "c08.pdf",
+      "language": "en",
+      "title": "Ambient air pollution and cause-specific risk of hospital admission in China: A nationwide time-series study",
+      "authors": [
+        "Jiangshao Gu",
+        "Ying Shi",
+        "Yifang Zhu",
+        "Ning Chen",
+        "Haibo Wang",
+        "Zongjiu Zhang",
+        "Ting Chen"
+      ],
+      "year": 2020,
+      "journal": "PLOS Medicine",
+      "doi": "10.1371/journal.pmed.1003188",
+      "url": "https://doi.org/10.1371/journal.pmed.1003188",
+      "pdf_url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1003188&type=printable",
+      "license": "CC BY 4.0",
+      "sha256": "c2e24a75fec5ce39c3ccb0449ac693b12197a525b52e394fdef684ace488fbc9",
+      "bytes": 2635719,
+      "license_source": "https://journals.plos.org/plosmedicine/article?id=10.1371/journal.pmed.1003188"
+    },
+    {
+      "file": "c09.pdf",
+      "language": "en",
+      "title": "Short-Term Effects of Air Pollution on Respiratory and Circulatory Morbidity in Colombia 2011–2014: A Multi-City, Time-Series Analysis",
+      "authors": [
+        "Laura Andrea Rodríguez-Villamizar",
+        "Néstor Yezid Rojas-Roa",
+        "Luis Camilo Blanco-Becerra",
+        "Víctor Mauricio Herrera-Galindo",
+        "Julián Alfredo Fernández-Niño"
+      ],
+      "year": 2018,
+      "journal": "International Journal of Environmental Research and Public Health",
+      "doi": "10.3390/ijerph15081610",
+      "url": "https://doi.org/10.3390/ijerph15081610",
+      "pdf_url": "https://www.mdpi.com/1660-4601/15/8/1610/pdf?version=1532949584",
+      "license": "CC BY 4.0",
+      "sha256": "243e6a42f1121ad82cb15db435837883501a6eb1575635b13da14c8580d24e68",
+      "bytes": 1231098,
+      "license_source": "https://www.mdpi.com/1660-4601/15/8/1610/pdf?version=1532949584"
+    },
+    {
+      "file": "c10.pdf",
+      "language": "en",
+      "title": "Cardiovascular and Respiratory Health Effects of Fine Particulate Matters (PM2.5): A Review on Time Series Studies",
+      "authors": [
+        "Wan Rozita Wan Mahiyuddin",
+        "Rohaida Ismail",
+        "Noraishah Mohammad Sham",
+        "Nurul Izzah Ahmad",
+        "Nik Muhammad Nizam Nik Hassan"
+      ],
+      "year": 2023,
+      "journal": "Atmosphere",
+      "doi": "10.3390/atmos14050856",
+      "url": "https://doi.org/10.3390/atmos14050856",
+      "pdf_url": "https://www.mdpi.com/2073-4433/14/5/856/pdf?version=1683803081",
+      "license": "CC BY 4.0",
+      "sha256": "6e4501404718567e4058dfcd27db7df9c4271216f29294536523195188e61022",
+      "bytes": 1891547,
+      "license_source": "https://www.mdpi.com/2073-4433/14/5/856/pdf?version=1683803081"
+    },
+    {
+      "file": "c11.pdf",
+      "language": "en",
+      "title": "Time series analysis of low-concentration air pollution and hospital respiratory disease outpatient visits",
+      "authors": [
+        "Yongxin Wang",
+        "Jingwen Chen",
+        "Quan Zhou",
+        "Shuling Kang",
+        "Yu Jiang",
+        "Jianjun Xiang",
+        "Jing Wu",
+        "Jin Li",
+        "Zhiwei Chen",
+        "Chuancheng Wu"
+      ],
+      "year": 2025,
+      "journal": "Frontiers in Public Health",
+      "doi": "10.3389/fpubh.2025.1585086",
+      "url": "https://doi.org/10.3389/fpubh.2025.1585086",
+      "pdf_url": "https://www.frontiersin.org/journals/public-health/articles/10.3389/fpubh.2025.1585086/pdf",
+      "license": "CC BY 4.0",
+      "sha256": "8057310fd5dbb0b587024ab40be738a54e0c29d3eb881d507ea0d80f02791777",
+      "bytes": 1457784,
+      "license_source": "https://www.frontiersin.org/journals/public-health/articles/10.3389/fpubh.2025.1585086/full"
+    },
+    {
+      "file": "c12.pdf",
+      "language": "en",
+      "title": "Effects of Ambient O3 on Respiratory Mortality, Especially the Combined Effects of PM2.5 and O3",
+      "authors": [
+        "Ye Deng",
+        "Junlong Wang",
+        "Li Sun",
+        "Yue Wang",
+        "Jiaoyang Chen",
+        "Zhixin Zhao",
+        "Tianyun Wang",
+        "Yuting Xiang",
+        "Yuting Wang",
+        "Jiamei Chen",
+        "Miao He"
+      ],
+      "year": 2023,
+      "journal": "Toxics",
+      "doi": "10.3390/toxics11110892",
+      "url": "https://doi.org/10.3390/toxics11110892",
+      "pdf_url": "https://www.mdpi.com/2305-6304/11/11/892/pdf?version=1698799539",
+      "license": "CC BY 4.0",
+      "sha256": "1f4799bf9e5b356052c0f8f94eda3478f257d95ce45de57012e7501739be0f0c",
+      "bytes": 1666323,
+      "license_source": "https://www.mdpi.com/2305-6304/11/11/892/pdf?version=1698799539"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+# Copy into .research-rag/corpus-c/run/.research-rag/config.toml.
+# Source paths resolve from .research-rag/corpus-c/run.
+
+[project]
+name = "corpus-c"
+
+[sources.code]
+path = "../../../benchmarks/corpus-c/project/code"
+
+[sources.notes]
+path = "../../../benchmarks/corpus-c/project/notes"
+
+[sources.papers]
+path = "../papers"
+parser = "pypdf"
+
+[sources.zotero]
+enabled = false
+
+[backend]
+type = "ollama"
+url = "http://127.0.0.1:11434"
+workspace = "corpus-c"
+embedding_model = "bge-m3:latest"
+chat_model = "qwen2.5:7b"
+embedding_on_cpu = true
+answer_language = ""
+
+[sync]
+max_file_size = 1048576

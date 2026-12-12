@@ -1,0 +1,51 @@
+[
+  {
+    "run": "check-thesis-f8b9ac4",
+    "cases": 8,
+    "correct_labels": 3,
+    "correct_labels_and_sources": 3,
+    "flags_on_unlabeled_sentences": 1
+  },
+  {
+    "run": "check-thesis-b5bc5e2",
+    "cases": 8,
+    "correct_labels": 2,
+    "correct_labels_and_sources": 2,
+    "flags_on_unlabeled_sentences": 12
+  },
+  {
+    "run": "check-thesis-c067912",
+    "cases": 8,
+    "correct_labels": 6,
+    "correct_labels_and_sources": 6,
+    "flags_on_unlabeled_sentences": 1
+  },
+  {
+    "run": "check-thesis-56b6fa1-draft1",
+    "cases": 8,
+    "correct_labels": 6,
+    "correct_labels_and_sources": 6,
+    "flags_on_unlabeled_sentences": 1
+  },
+  {
+    "run": "check-thesis-e83c387-draft1-nonli",
+    "cases": 8,
+    "correct_labels": 6,
+    "correct_labels_and_sources": 6,
+    "flags_on_unlabeled_sentences": 1
+  },
+  {
+    "run": "check-thesis-e83c387-draft1-nli",
+    "cases": 8,
+    "correct_labels": 2,
+    "correct_labels_and_sources": 2,
+    "flags_on_unlabeled_sentences": 5
+  },
+  {
+    "run": "check-thesis-4e97869-draft1-nli",
+    "cases": 8,
+    "correct_labels": 4,
+    "correct_labels_and_sources": 3,
+    "flags_on_unlabeled_sentences": 0
+  }
+]
