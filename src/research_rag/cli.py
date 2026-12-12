@@ -1283,8 +1283,9 @@ def status() -> None:
             console.print(escape(str(exc)), style="red")
             raise typer.Exit(1) from exc
         counts = report["counts"]
-        console.print(f"Local index: {escape(report['store'])}")
-        console.print(f"Local index passages: {report['passages']} ({report['embeddings']} stored embeddings)")
+        # Keep paths copyable in narrow terminals and redirected logs.
+        typer.echo(f"Local index: {report['store']}")
+        typer.echo(f"Local index passages: {report['passages']} ({report['embeddings']} stored embeddings)")
         if report["indexed_at"]:
             typer.echo(f"Last sync (UTC): {report['indexed_at']}")
     else:

@@ -233,7 +233,7 @@ def test_cli_status_reports_store_and_reset_deletes_store_and_legacy_index(tmp_p
 
     status = runner.invoke(cli.app, ["status"])
     assert status.exit_code == 0, status.output
-    assert "index.db" in status.output
+    assert f"Local index: {local_store_path()}" in status.output.splitlines()
     assert "Local index passages: 2" in status.output
     assert local_store_path().exists() and local_index_path().exists()
 
