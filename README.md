@@ -27,9 +27,13 @@ claim, and an empty comparison cell does not establish that a paper omits a fact
 ## Install
 
 ```powershell
-pip install -e .
-research-rag --version
+python -m pip install -e .
+python -m research_rag --version
 ```
+
+If your shell cannot find `research-rag`, use `python -m research_rag`
+in its place in any command below. For example, run
+`python -m research_rag setup --ollama` and `python -m research_rag doctor`.
 
 For the local web interface and the retrieval configuration used in the
 release evaluation, install `pip install -e ".[web,stemming,rerank]"`.

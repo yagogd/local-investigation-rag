@@ -1,6 +1,6 @@
 # Corpus C: frozen holdout (urban air pollution and respiratory health)
 
-> **FROZEN TEST SET. Measured once. Never used for tuning.**
+> **FROZEN TEST SET. Retrieval measured once. Never used for tuning.**
 > Do not change retrieval, ranking, prompts, thresholds or heuristics in
 > response to any result on this set, do not read individual misses to decide
 > what to fix, and do not add corpus-specific rules (file names, paper ids,
@@ -10,7 +10,12 @@
 >
 > - Created: 2026-12-11
 > - `questions.json` sha256: `1dcd507a2172e40a4fd32d96cb52646f2f2c62c940b5f6c491248b3cd78edbd4`
-> - Measured: not yet
+> - Measured on 2026-12-12 at [a5afe65](https://github.com/yagogd/local-investigation-rag/commit/a5afe65cc7f8b588a07f71f29311f3e0a38c6a6f).
+>   The setup used `bge-m3:latest`, `qwen2.5:7b`, stemming and
+>   `BAAI/bge-reranker-v2-m3` on CUDA with the default score floor.
+>   The original answer run left no final report. The reported answer
+>   metrics come from a repeat with unchanged settings and local checkpoints.
+>   See the [release report](../../docs/release-0.2.0.md#retrieval-results).
 >
 > `tests/test_corpus_c_assets.py` fails if `questions.json` no longer matches
 > the recorded checksum.
@@ -53,6 +58,11 @@ phrases were found in the parsed text. Before any measurement, the review
 moved 12 questions from Spanish to English and loosened a few
 `expected_phrases` that depended on one particular wording.
 
+Preflight with pypdf 6.9.2 exposed one difference in PDF spacing between
+a letter and a number. The validator now uses the evaluator's existing
+`quote_in` fallback for PDFs. All 109 checks passed. The source hashes,
+questions, scoring rules and model prompts were unchanged.
+
 ## Fetch, sync and run once
 
 From the root of a checkout (the main checkout keeps runtime data in
@@ -69,8 +79,8 @@ python -m research_rag evaluate ../../../benchmarks/corpus-c/questions.json --li
 python -m research_rag evaluate ../../../benchmarks/corpus-c/questions.json --answers
 ```
 
-Run the two `evaluate` commands once each, from the build to be reported, then
-fill in "Measured" above with the date, commit and models.
+The first measurement is complete. Any repetition is a reproduction or a
+regression check. Use a new frozen dataset for future independent results.
 
 `python benchmarks/corpus-c/validate.py --skip-pdfs` checks only the committed
 assets.

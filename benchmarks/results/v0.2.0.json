@@ -1,0 +1,87 @@
+{
+  "version": "0.2.0",
+  "date": "2026-12-12",
+  "models": {
+    "chat": "qwen2.5:7b",
+    "embeddings": "bge-m3:latest",
+    "reranker": "BAAI/bge-reranker-v2-m3",
+    "rerank_device": "cuda",
+    "rerank_candidates": 30,
+    "nli": "off",
+    "abstention_preset": "off"
+  },
+  "retrieval": {
+    "scifact_bm25": {
+      "limit": 5,
+      "answerable_cases": 188,
+      "answerable_recall_at_limit": 0.8723,
+      "mean_reciprocal_rank": 0.7765,
+      "any_correct_source": 164,
+      "strict_hits": 164,
+      "dataset_split": "dev",
+      "corpus_documents": 5183,
+      "unanswerable_claims_excluded": 112,
+      "score_scope": "BM25 lexical retrieval over the official SciFact abstract corpus"
+    },
+    "scifact_reranked": {
+      "limit": 5,
+      "answerable_cases": 188,
+      "answerable_recall_at_limit": 0.9468,
+      "mean_reciprocal_rank": 0.8637,
+      "any_correct_source": 178,
+      "strict_hits": 178,
+      "dataset_split": "dev",
+      "corpus_documents": 5183,
+      "unanswerable_claims_excluded": 112,
+      "score_scope": "BM25 top-30 reranked by BAAI/bge-reranker-v2-m3 over the official SciFact abstract corpus"
+    },
+    "corpus_b_development": {
+      "limit": 3,
+      "answerable_cases": 43,
+      "answerable_recall_at_limit": 0.9302,
+      "mean_reciprocal_rank": 0.8721,
+      "any_correct_source": 40,
+      "strict_hits": 36,
+      "unanswerable_cases": 10,
+      "false_matches": 4,
+      "false_positive_rate": 0.4,
+      "unexpected_reference_count": 3,
+      "questions_sha256": "c2c72edb502ddbc8e76dacd13c2463a294773e1d5b7ee48871d118abb30db135"
+    },
+    "corpus_c_holdout": {
+      "limit": 3,
+      "answerable_cases": 40,
+      "answerable_recall_at_limit": 0.85,
+      "mean_reciprocal_rank": 0.7542,
+      "any_correct_source": 34,
+      "strict_hits": 31,
+      "unanswerable_cases": 10,
+      "false_matches": 6,
+      "false_positive_rate": 0.6,
+      "unexpected_reference_count": 4,
+      "questions_sha256": "1dcd507a2172e40a4fd32d96cb52646f2f2c62c940b5f6c491248b3cd78edbd4"
+    }
+  },
+  "corpus_c_commit": "a5afe65cc7f8b588a07f71f29311f3e0a38c6a6f",
+  "corpus_c_answer_reproduction": {
+    "passed": 18,
+    "total": 50,
+    "metrics": {
+      "answer_phrase_match_rate": 0.3,
+      "citation_structure_validity": 0.5,
+      "citation_source_match": 0.425,
+      "evidence_phrase_support": 0.325,
+      "abstention_accuracy": 1.0,
+      "unanswerable_cases": 10,
+      "abstention": {
+        "precision": 0.3333,
+        "recall": 1.0,
+        "f1": 0.5
+      },
+      "citation_false_positive_rate": 0.0
+    },
+    "strict_answerable_passes": 8,
+    "answered_answerable": 20,
+    "abstained_unanswerable": 10
+  }
+}
