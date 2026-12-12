@@ -1,0 +1,34 @@
+[
+  {
+    "query": "What random seed and RMSE were reported for the river sensor experiment?",
+    "expected_references": ["notes:protocol.md"],
+    "expected_phrases": ["314", "0.26"],
+    "expected_evidence_phrases": {"notes:protocol.md": ["314", "0.26"]}
+  },
+  {
+    "query": "How many independent calibration runs were included in the river sensor evaluation?",
+    "expected_references": ["notes:protocol.md"],
+    "expected_phrases": ["48"],
+    "expected_evidence_phrases": {"notes:protocol.md": ["48"]}
+  },
+  {
+    "query": "¿Cuántos días duró la campaña de campo y cuántas estaciones se instalaron en el tramo norte?",
+    "expected_references": ["notes:field.md"],
+    "expected_phrases": ["17", "6"],
+    "expected_evidence_phrases": {"notes:field.md": ["17 días", "6 estaciones"]}
+  },
+  {
+    "query": "What was the baseline MAE and how many calibration runs were included?",
+    "expected_references": ["notes:protocol.md"],
+    "expected_phrases": ["0.41", "48"],
+    "expected_evidence_phrases": {"notes:protocol.md": ["0.41", "48"]}
+  },
+  {
+    "query": "What was the median latency of the river sensor in milliseconds?",
+    "expected_references": []
+  },
+  {
+    "query": "¿Qué presupuesto en euros tuvo la campaña de campo?",
+    "expected_references": []
+  }
+]

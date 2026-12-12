@@ -23,39 +23,55 @@ from research_rag.sync import scan_sources
 
 def safe_file_links(value, config):
     """Remove file URLs that escape their configured source root, including symlinks."""
-    from urllib.parse import unquote
     from urllib.request import url2pathname
-    roots = [Path(p).resolve() for p in (getattr(config, name, None) for name in ("papers_path", "code_path", "notes_path")) if p]
-    if isinstance(value, list):
-        return [safe_file_links(v, config) for v in value]
-    if isinstance(value, dict):
-        return {k: safe_file_links(v, config) for k, v in value.items() if k != "attachment_path"}
-    if isinstance(value, str) and value.lower().startswith("file:"):
+    roots = None
+
+    def clean(item):
+        nonlocal roots
+        if isinstance(item, list):
+            return [clean(v) for v in item]
+        if isinstance(item, dict):
+            return {k: clean(v) for k, v in item.items() if k != "attachment_path"}
+        if not isinstance(item, str) or item[:5].lower() != "file:":
+            return item
         try:
-            parts = urlsplit(value)
+            parts = urlsplit(item)
             if parts.netloc:
                 return None
-            path = Path(url2pathname(unquote(parts.path))).resolve()
+            path = Path(url2pathname(parts.path))
+            if not path.is_absolute() or path.drive.startswith("\\\\"):
+                return None
+            if roots is None:
+                roots = [
+                    Path(root).resolve() for name in ("papers_path", "code_path", "notes_path")
+                    if (root := getattr(config, name, None))
+                ]
+            path = path.resolve()
             if not any(path.is_relative_to(root) for root in roots):
                 return None
-        except (OSError, ValueError):
+        except (OSError, ValueError, RuntimeError):
             return None
-    return value
+        return item
+
+    return clean(value)
 
 
 class Backend:
     @staticmethod
     def _mark_local_pdfs(result, rows):
         """Expose PDF availability without sending Zotero's private file paths."""
-        available = {row["reference"] for row in rows
-                     if row.get("reference", "").startswith("zotero:")
-                     and row.get("attachment_path")
-                     and Path(row["attachment_path"]).suffix.casefold() == ".pdf"
-                     and Path(row["attachment_path"]).is_file()}
-        if isinstance(result, dict):
-            for item in result.get("evidence") or []:
-                if isinstance(item, dict) and item.get("reference") in available:
-                    item["local_pdf"] = True
+        if not isinstance(result, dict):
+            return result
+        items = [item for item in result.get("evidence") or [] if isinstance(item, dict)]
+        wanted = {item["reference"] for item in items if (item.get("reference") or "").startswith("zotero:")}
+        if not wanted:
+            return result
+        paths = {(row["reference"], row["attachment_path"]) for row in rows
+                 if row.get("reference") in wanted and row.get("attachment_path")}
+        available = {ref for ref, path in paths if Path(path).suffix.casefold() == ".pdf" and Path(path).is_file()}
+        for item in items:
+            if item.get("reference") in available:
+                item["local_pdf"] = True
         return result
 
     @contextmanager
@@ -68,33 +84,41 @@ class Backend:
 
     def call(self, operation, **args):
         with self.research() as (research, config):
-            rows = (research._read_index() or {}).get("passages", [])
-            if operation == "sources":
-                return safe_file_links(citations.citation_records([s["reference"] for s in research.list_sources()], rows, config=config), config)
             if operation == "sync":
                 return research.sync(scan_sources(config))
             if operation == "links":
                 return link_code_to_papers(research, args["target"])
             if operation == "coverage":
                 return paper_coverage(research, args["reference"])
+            if operation in {"sources", "cite"}:
+                rows = (research._read_index() or {}).get("passages", [])
+            if operation == "sources":
+                return safe_file_links(citations.citation_records([s["reference"] for s in research.list_sources()], rows, config=config), config)
             if operation == "cite":
                 records = safe_file_links(citations.citation_records(args["references"], rows, config=config, strict=True), config)
                 return {"bibtex": citations.to_bibtex(records), "csl": citations.to_csl_json(records), "ris": citations.to_ris(records)}
             if operation == "ask":
                 result = research.deep_research(args["text"]) if args.get("deep") else research.ask(config.workspace, args["text"], abstention=args.get("abstention"))
-                if args.get("deep"):
-                    result.pop("trace", None)
-                    result.pop("passages", None)
-                    result["references"] = citations.records_for_evidence(result.get("evidence") or [], rows=rows, config=config)
-                    return safe_file_links(self._mark_local_pdfs(result, rows), config)
             elif operation == "verify":
                 result = research.verify_claim(config.workspace, args["text"], abstention=args.get("abstention"))
             else:
                 matches = research.search_expanded(args["text"], limit=50, abstention=args.get("abstention"))
                 result = {"status": "retrieved" if matches else "no_match", "evidence": matches}
+            evidence = result.get("evidence") or []
+            references = {item["reference"] for item in evidence if item.get("reference")}
+            rows = []
+            if references:
+                rows = [row for row in (research._read_index() or {}).get("passages", [])
+                        if row.get("reference") in references]
+            if operation == "ask" and args.get("deep"):
+                result.pop("trace", None)
+                result.pop("passages", None)
+                result["references"] = citations.records_for_evidence(evidence, rows=rows, config=config)
+                return safe_file_links(self._mark_local_pdfs(result, rows), config)
             document = citations.answer_document(result, rows=rows, config=config, require_claims=operation != "search")
             # Preserve verdict and raw evidence for verification and ranked search.
-            document.update({k: result[k] for k in ("verdict", "evidence", "status") if k in result})
+            fields = ("verdict", "evidence", "status", "failure_stage", "failure_reason")
+            document.update({k: result[k] for k in fields if k in result})
             return safe_file_links(self._mark_local_pdfs(document, rows), config)
 
     def source(self, reference):
@@ -121,9 +145,8 @@ class Backend:
 
     def status(self):
         import httpx
-        config = load_config()
-        with self.research() as (research, _):
-            indexed = bool(research._read_index())
+        with self.research() as (research, config):
+            indexed = bool(research._store_meta())
         try:
             response = httpx.get(config.backend_url.rstrip("/") + "/api/tags", timeout=2)
             reachable = response.is_success

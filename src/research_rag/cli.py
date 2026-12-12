@@ -45,7 +45,7 @@ from research_rag.config import (
 )
 from research_rag.changes import format_changes, has_changes
 from research_rag.digest import run_digest
-from research_rag.evaluation import evaluate_answers, evaluate_retrieval
+from research_rag.evaluation import answer_with_context, evaluate_answers, evaluate_retrieval
 from research_rag.graph import graph_neighbors
 from research_rag.links import (
     link_code_to_papers, paper_coverage, paper_location, propose_code, write_proposal,
@@ -976,9 +976,21 @@ def evaluate(
     cases: Path, limit: int = typer.Option(3, min=1, max=50),
     lexical: bool = typer.Option(False, "--lexical"),
     answers: bool = typer.Option(False, "--answers"),
+    resume: bool = typer.Option(False, "--resume", help="Save and reuse completed --answers cases locally."),
+    generation_model: list[str] = typer.Option(
+        [], "--generation-model",
+        help="Compare answer models over identical retrieval. Repeat once per model.",
+    ),
+    judge: str = typer.Option("", "--judge", help="Ollama model that grades --answers semantically."),
 ) -> None:
     """Measure retrieval or generated answers against a labeled JSON file."""
     try:
+        if resume and not answers:
+            raise ValueError("--resume requires --answers.")
+        if (generation_model or judge) and not answers:
+            raise ValueError("--generation-model and --judge require --answers.")
+        if generation_model and resume:
+            raise ValueError("--resume cannot be combined with --generation-model.")
         prompts = json.loads(cases.read_text(encoding="utf-8-sig"))
         if isinstance(prompts, dict) and isinstance(prompts.get("cases"), list):
             prompts = prompts["cases"]
@@ -988,8 +1000,25 @@ def evaluate(
         if config.backend_type == "ollama" and not lexical:
             with create_research_client(config, ollama_factory=OllamaClient) as client:
                 backend = LocalResearch(config, local_store_path(), client)
-                if answers:
-                    result = evaluate_answers(lambda query: backend.ask(config.workspace, query), prompts)
+                grader = None
+                if judge:
+                    from research_rag.judge import make_judge
+
+                    grader = make_judge(client, judge)
+                if resume:
+                    from research_rag.checkpoints import evaluate_resumable
+
+                    result = evaluate_resumable(
+                        backend, prompts, project_dir() / "evaluations", judge=grader,
+                    )
+                elif generation_model:
+                    from research_rag.comparison import compare_models
+
+                    result = compare_models(backend, prompts, generation_model, judge=grader)
+                elif answers:
+                    result = evaluate_answers(
+                        lambda query: answer_with_context(backend, query), prompts, judge=grader,
+                    )
                 else:
                     result = evaluate_retrieval(
                         lambda query: backend.search_expanded(query, limit=limit, debug=True), prompts, limit,
@@ -999,7 +1028,7 @@ def evaluate(
             result = evaluate_retrieval(
                 lambda query: search_documents(documents, query, limit=limit), prompts, limit,
             )
-    except (BackendError, OSError, ValueError, ConfigError, SourceError) as exc:
+    except (BackendError, OSError, ValueError, ConfigError, SourceError, StoreError) as exc:
         typer.echo(json.dumps({"error": str(exc)}))
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(result, ensure_ascii=False))

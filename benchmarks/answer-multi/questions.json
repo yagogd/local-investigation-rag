@@ -1,0 +1,56 @@
+[
+  {
+    "query": "Which sensor had the lower final RMSE, the river sensor or the lake sensor?",
+    "expected_references": ["notes:river.md", "notes:lake.md"],
+    "require_all_references": true,
+    "expected_phrases": ["0.26"],
+    "expected_evidence_phrases": {"notes:river.md": ["0.26"], "notes:lake.md": ["0.52"]},
+    "expected_answer": "The river sensor had the lower final RMSE: 0.26 mm, against 0.52 mm for the lake sensor."
+  },
+  {
+    "query": "Compare the number of calibration runs in the river sensor and lake sensor experiments.",
+    "expected_references": ["notes:river.md", "notes:lake.md"],
+    "require_all_references": true,
+    "expected_phrases": ["48", "36"],
+    "expected_evidence_phrases": {"notes:river.md": ["48"], "notes:lake.md": ["36"]},
+    "expected_answer": "The river experiment used 48 calibration runs and the lake experiment used 36."
+  },
+  {
+    "query": "¿Qué RMSE final obtuvo cada sensor, el de río y el de lago?",
+    "expected_references": ["notes:river.md", "notes:lake.md"],
+    "require_all_references": true,
+    "expected_phrases": ["0.26", "0.52"],
+    "expected_evidence_phrases": {"notes:river.md": ["0.26"], "notes:lake.md": ["0.52"]},
+    "expected_answer": "El sensor de río obtuvo 0,26 mm y el de lago 0,52 mm."
+  },
+  {
+    "query": "What was the final RMSE of the river sensor and what did the river sensor cost in euros?",
+    "expected_references": ["notes:river.md"],
+    "expected_phrases": ["0.26"],
+    "expected_missing": ["cost"],
+    "expected_answer": "The final RMSE was 0.26 mm. The sources do not report the cost."
+  },
+  {
+    "query": "¿Cuántos días duró la campaña de campo y cuál fue la temperatura media del agua?",
+    "expected_references": ["notes:field.md"],
+    "expected_phrases": ["17"],
+    "expected_missing": ["temperatura"],
+    "expected_answer": "La campaña duró 17 días. Las fuentes no indican la temperatura del agua."
+  },
+  {
+    "query": "What data problem did the lake sensor have and how often was the river sensor sampled?",
+    "expected_references": ["notes:river.md", "notes:lake.md"],
+    "require_all_references": true,
+    "expected_phrases": ["storm", "10"],
+    "expected_evidence_phrases": {"notes:river.md": ["10 seconds"], "notes:lake.md": ["storms"]},
+    "expected_answer": "The lake sensor lost data during two storms; the river sensor was sampled every 10 seconds."
+  },
+  {
+    "query": "What was the battery life of the lake sensor?",
+    "expected_references": []
+  },
+  {
+    "query": "Which of the two sensors was cheaper to build, the river one or the lake one?",
+    "expected_references": []
+  }
+]

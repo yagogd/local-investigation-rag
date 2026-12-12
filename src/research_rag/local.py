@@ -41,6 +41,7 @@ from research_rag.retrieval import (
     _excluded_title_terms,
     _normalize,
     _requested_types,
+    _tokens,
     _unmatched_anchor,
     anchor_signals,
     context_header,
@@ -87,6 +88,19 @@ _METRIC_PATTERNS = {
     "mape": re.compile(r"\bmape\b", re.I),
     "mcc": re.compile(r"\bmcc\b", re.I),
 }
+# A sentence that relates two things ("A is lower than B") needs both sides cited.
+# Comparisons against a number ("more than 30 runs") are thresholds, not two sides.
+# [^.] stops at a sentence end but not at the point of a decimal. Spanish "que"
+# must follow the comparative closely, or relative pronouns match ("más usado es el que").
+_COMPARISON = re.compile(
+    r"\b(?:lower|higher|smaller|larger|greater|fewer|more|less|better|worse|faster|slower)\b"
+    r"(?:[^.]|\.(?=\d))*?\bthan\b(?!\s+[\d+-])|\boutperform\w*\b|"
+    r"\b(?:más|menos)(?:\s+\w+)?\s+que\b(?!\s+[\d+-])|"
+    r"\b(?:mayor|menor|mejor|peor|inferior|superior)(?:\s+\w+)?\s+"
+    r"(?:que|al\s+del?|a\s+la\s+del?)\b(?!\s+[\d+-])",
+    re.I,
+)
+_DIGITS = re.compile(r"\d+(?:[.,]\d+)*")
 _PAPER_DISCOVERY_QUESTION = re.compile(
     r"\b(?:qu[eé]|which|what)\s+(?:papers?|art[ií]culos?|estudios?)\b",
     re.I,
@@ -196,9 +210,19 @@ kind (fact, plan, inference o proposal), statement, passage_id y excerpt_ids. En
 excerpt_ids selecciona los números de los fragmentos que respaldan esa afirmación
 en el pasaje indicado. Cita solo los fragmentos pertinentes. Para un fact, la cita
 ha de demostrar la afirmación y contestar al menos una parte concreta de la pregunta.
+passage_id es el campo id de un pasaje; excerpt_ids son las claves de sus
+excerpts. No confundas un número con el otro.
 Los pasajes contiguos de la misma referencia dan contexto. Cada id corresponde
 a un solo fragmento indexado. Elige la cita del pasaje que contiene la evidencia.
 Si se preguntan varias cosas, devuelve una afirmación por cada parte respaldada.
+Si una sola afirmación compara o combina datos de varios pasajes, pon uno en
+passage_id y excerpt_ids, y los demás en also. Cada cita de also debe aportar un
+dato necesario; no la uses para repetir la misma evidencia.
+En missing enumera, con las palabras de la pregunta, cada parte sobre la que los
+pasajes no dicen nada. Déjalo vacío si las afirmaciones responden a todo. Nunca
+escribas la falta de un dato como afirmación: va en missing.
+Separa resultados, condiciones y pasos pendientes. Si falta evidencia para una
+parte, omite solo esa parte. Para cada cifra incluye qué mide y en qué contexto.
 Usa el idioma de la pregunta en statement aunque la cita esté en otro idioma.
 Para una inference o proposal, señala la evidencia que la motiva y no la
 describas como algo ya hecho. Propón acciones solo si se solicitan.
@@ -233,12 +257,25 @@ _ANSWER_SCHEMA = {
                     "code": {"type": "string"},
                     "passage_id": {"type": "integer"},
                     "excerpt_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 8},
+                    "also": {
+                        "type": "array",
+                        "maxItems": 3,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "passage_id": {"type": "integer"},
+                                "excerpt_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 8},
+                            },
+                            "required": ["passage_id", "excerpt_ids"],
+                        },
+                    },
                 },
                 "required": ["kind", "statement", "passage_id", "excerpt_ids"],
             },
         },
+        "missing": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
     },
-    "required": ["claims"],
+    "required": ["claims", "missing"],
 }
 _LITERATURE_FIELDS = ("method", "finding", "limitation")
 _LITERATURE_SCHEMA = {
@@ -253,7 +290,7 @@ _LITERATURE_SCHEMA = {
                     **_ANSWER_SCHEMA["properties"]["claims"]["items"]["properties"],
                     "field": {"enum": list(_LITERATURE_FIELDS)},
                 },
-                "required": ["kind", "statement", "passage_id", "quote", "field"],
+                "required": ["kind", "statement", "passage_id", "excerpt_ids", "field"],
             },
         },
     },
@@ -271,7 +308,10 @@ _QUERY_SCHEMA = {
 }
 _AUDIT_SYSTEM = """
 Eres un revisor de citas. Recibes una consulta y candidatos con una cita literal.
-Devuelve los IDs aceptados. Para cada candidato juzga solo la cita adjunta.
+Devuelve los IDs aceptados. Para cada candidato juzga solo sus citas adjuntas.
+A candidate may carry several quotes. Accept it only if together they support
+every detail, including the direction of any comparison between sources.
+Reject it too if one of the quotes is unrelated to the statement.
 A fact must directly answer a part of the user's question and its quote must support every
 material detail, including numbers, technique and whether a step was completed.
 Reject partially supported claims and passages with only topical overlap.
@@ -1237,6 +1277,7 @@ class LocalResearch:
                 workspace, question, source_type=source_type,
                 retrieval_query=retrieval_query, abstention=abstention,
             )
+        self.last_context = []
         if source_type is None and _PAPER_DISCOVERY_QUESTION.search(question):
             source_type = PAPER_SOURCE_TYPES
         explicit_reference = _explicit_zotero_reference(question)
@@ -1511,8 +1552,12 @@ class LocalResearch:
         self, question: str, hits: list[dict], *,
         literature: bool = False, required_kind: str | None = None, progress_review: bool = False,
     ) -> dict:
+        # What the generator actually saw, so evaluation can tell retrieval
+        # omissions apart from generation and verification ones.
+        self.last_context = []
         if not hits:
-            return {**_NO_EVIDENCE, "context_added": []}
+            return {**_NO_EVIDENCE, "context_added": [],
+                    "failure_stage": "retrieval", "failure_reason": "no_hits"}
         system = _SYSTEM
         if self.config.answer_language:
             system += f"\nEscribe cada statement en {self.config.answer_language}. No copies el idioma de la fuente."
@@ -1520,8 +1565,12 @@ class LocalResearch:
         passages, added = self._answer_context(question, hits, system, schema)
         debug = {"context_added": added}
         if not passages:
-            return {**_NO_EVIDENCE, **debug}
+            return {**_NO_EVIDENCE, **debug, "failure_stage": "context", "failure_reason": "no_passages"}
         context = [passage.prompt(i) for i, passage in enumerate(passages, 1)]
+        self.last_context = [
+            {"reference": passage.hit["reference"], "excerpt": passage.hit["excerpt"]}
+            for passage in passages
+        ]
         response = self.client.chat(
             (self.config.generation_model or self.config.chat_model), system,
             json.dumps({"question": question, "passages": context}, ensure_ascii=False), schema,
@@ -1532,9 +1581,21 @@ class LocalResearch:
             progress_review=progress_review, question=question,
         )
         if not candidates["claims"]:
-            return {**candidates, **debug}
-        candidates = self._screen_facts(candidates)
+            if not response["claims"]:
+                return {**candidates, **debug, "failure_stage": "generation", "failure_reason": "no_claims"}
+            return {**candidates, **debug, "failure_stage": "validation", "failure_reason": "invalid_claims"}
+        rejected = candidates.get("rejected", [])
+        candidates = _complete_comparisons(candidates)
+        rejected = rejected + candidates.pop("incomplete", [])
+        candidates = self._screen_facts(candidates) if candidates["claims"] else candidates
+        rejected = rejected + candidates.get("rejected", [])
+        if rejected:
+            debug["rejected"] = rejected
         if not candidates["claims"]:
+            if rejected:
+                debug["rejected"] = rejected
+            if "failure_stage" not in candidates:
+                debug.update(failure_stage="validation", failure_reason="invalid_claims")
             return {**candidates, **debug}
         verification = self.client.chat(
             (self.config.generation_audit_model or self.config.generation_model or self.config.chat_model), _AUDIT_SYSTEM,
@@ -1542,8 +1603,8 @@ class LocalResearch:
                 "question": question,
                 "candidates": [
                     {"id": claim["citation"], "kind": claim["kind"], "statement": claim["statement"],
-                     "code": claim.get("code"), "quote": item["excerpt"]}
-                    for claim, item in zip(candidates["claims"], candidates["evidence"], strict=True)
+                     "code": claim.get("code"), **_audit_quotes(claim, candidates["evidence"])}
+                    for claim in candidates["claims"]
                 ],
             }, ensure_ascii=False),
             _AUDIT_SCHEMA,
@@ -1552,28 +1613,46 @@ class LocalResearch:
         if not isinstance(accepted, list):
             raise BackendError("Ollama returned an invalid citation verification.")
         accepted_ids = {index for index in accepted if type(index) is int}
-        verified, evidence = [], []
-        for claim, item in zip(candidates["claims"], candidates["evidence"], strict=True):
-            if claim["citation"] in accepted_ids:
-                evidence.append(item)
-                verified.append({**claim, "citation": len(evidence)})
-        return {**_render_answer(verified, evidence), **debug}
+        kept, seen = [], set()
+        for claim in candidates["claims"]:
+            key = _claim_key(claim, candidates["evidence"][claim["citation"] - 1], literature)
+            if claim["citation"] not in accepted_ids:
+                rejected.append(_rejection(claim["statement"], "audit", "audit_rejected"))
+            elif key not in seen:
+                seen.add(key)
+                kept.append(claim)
+        if rejected:
+            debug["rejected"] = rejected
+        if not kept:
+            debug.update(failure_stage="audit", failure_reason="audit_rejected")
+        result = {**_render_answer(*_renumber(kept, candidates["evidence"])), **debug}
+        missing = [] if literature else _unanswered(
+            question, response.get("missing"), [claim["statement"] for claim in kept],
+        )
+        if missing and result["status"] == "retrieved":
+            result["missing"] = missing
+            result["answer"] += "\n\n**Sin evidencia en las fuentes:** " + "; ".join(missing)
+        return result
 
     def _screen_facts(self, candidates: dict) -> dict:
         """Screen facts and inferences for semantic similarity and entailment."""
-        pairs = list(zip(candidates["claims"], candidates["evidence"], strict=True))
+        evidence = candidates["evidence"]
+        pairs = [
+            (claim, "\n".join(evidence[i - 1]["excerpt"] for i in _citations(claim)))
+            for claim in candidates["claims"]
+        ]
         supported_claims = [
-            (claim, item) for claim, item in pairs if claim["kind"] in {"fact", "inference"}
+            (claim, quote) for claim, quote in pairs if claim["kind"] in {"fact", "inference"}
         ]
         if not supported_claims:
-            return candidates
+            return {key: value for key, value in candidates.items() if key != "rejected"}
         texts = [
-            text for claim, item in supported_claims for text in (claim["statement"], item["excerpt"])
+            text for claim, quote in supported_claims for text in (claim["statement"], quote)
         ]
         vectors = self.client.embed(self.config.embedding_model, texts, cpu=self.config.embedding_on_cpu)
-        supported = {
+        similar = {
             claim["citation"]
-            for (claim, item), left, right in zip(
+            for (claim, _), left, right in zip(
                 supported_claims, vectors[::2], vectors[1::2], strict=True
             )
             if _similarity(left, right) >= (
@@ -1581,19 +1660,28 @@ class LocalResearch:
                 else _MIN_FACT_SIMILARITY
             )
         }
-        plausible = [(claim, item) for claim, item in supported_claims if claim["citation"] in supported]
-        scores = self.nli_scorer.score([(item["excerpt"], claim["statement"]) for claim, item in plausible])
+        plausible = [(claim, quote) for claim, quote in supported_claims if claim["citation"] in similar]
+        scores = self.nli_scorer.score([
+            (quote, claim["statement"]) for claim, quote in plausible
+        ]) if plausible else []
+        supported = similar
         if scores:
             supported = {
                 claim["citation"] for (claim, _), score in zip(plausible, scores, strict=True)
                 if score["entailment"] >= self.config.borderline_low
             }
-        verified, evidence = [], []
-        for claim, item in pairs:
+        kept, rejected = [], []
+        for claim, _ in pairs:
             if claim["kind"] not in {"fact", "inference"} or claim["citation"] in supported:
-                evidence.append(item)
-                verified.append({**claim, "citation": len(evidence)})
-        return _render_answer(verified, evidence)
+                kept.append(claim)
+            else:
+                reason = "entailment" if claim["citation"] in similar else "similarity"
+                rejected.append(_rejection(claim["statement"], "screening", reason))
+        extra = {"rejected": rejected} if rejected else {}
+        if not kept:
+            return {**_NO_EVIDENCE, **extra, "failure_stage": "screening",
+                    "failure_reason": "entailment" if plausible else "similarity"}
+        return {**_render_answer(*_renumber(kept, evidence)), **extra}
 
 
 def _confident_nli_relation(scores: NliScores, config: Config) -> tuple[str | None, float]:
@@ -1766,6 +1854,164 @@ def _literal_quote(passage: str, parts: list[str], first: int, last: int) -> str
     return passage[start:end]
 
 
+def _claim_key(claim: dict, hit: dict, literature: bool) -> tuple:
+    statement = " ".join(claim["statement"].casefold().split()).rstrip(".")
+    # Literature rows report each study separately, even for identical findings.
+    return (statement, hit["reference"], claim["field"]) if literature else (statement,)
+
+
+def _other_numeric_aspect(question: str, statement: str, quote: str) -> bool:
+    """Allow a separately requested quantity alongside a named metric."""
+    numbers = r"(?<!\w)[+-]?\d+(?:[.,]\d+)?%?(?!\w)"
+    values = set(re.findall(numbers, statement))
+    if not values or not values.issubset(re.findall(numbers, quote)):
+        return False
+    shared = set(_tokens(statement)) & set(_tokens(quote))
+    # Keep one-word aspects such as "seed" (too short for retrieval's query_clauses).
+    return any(
+        not _named_metrics(part)
+        and any(term.isalpha() and term in shared for term in _tokens(part))
+        for part in re.split(r"[,;!?]+|\b(?:and|y)\b", question, flags=re.I)
+    )
+
+
+def _cited_quote(hit: dict, parts: list[str], ids: object) -> str | None:
+    """Literal span for model-chosen excerpt ids, or None when the ids are invalid."""
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 8:
+        return None
+    if any(type(n) is not int or not 1 <= n <= len(parts) for n in ids):
+        return None
+    return _literal_quote(hit["excerpt"], parts, min(ids), max(ids))
+
+
+def _repaired_passage_id(claim: dict, hits: list[dict], excerpts: list[list[str]]) -> object:
+    """Undo the common small-model slip of writing an excerpt number as passage_id.
+
+    Only an id that names no passage is touched, and only when a single passage
+    holds those excerpts with every figure and at least two terms of the claim.
+    The auditor still judges the literal quote that results.
+    """
+    passage_id, ids = claim.get("passage_id"), claim.get("excerpt_ids")
+    statement = claim.get("statement")
+    if (
+        type(passage_id) is not int or 1 <= passage_id <= len(hits)
+        or not isinstance(ids, list) or passage_id not in ids or not isinstance(statement, str)
+    ):
+        return passage_id
+    figures = set(_DIGITS.findall(statement))
+    terms = {token for token in _tokens(statement) if len(token) > 3}
+    matches = []
+    for number, (hit, parts) in enumerate(zip(hits, excerpts, strict=True), 1):
+        quote = _cited_quote(hit, parts, ids)
+        if quote and figures <= set(_DIGITS.findall(quote)) and len(terms & set(_tokens(quote))) >= 2:
+            matches.append(number)
+    return matches[0] if len(matches) == 1 else passage_id
+
+
+def _citations(claim: dict) -> list[int]:
+    return claim.get("citations") or [claim["citation"]]
+
+
+def _renumber(claims: list[dict], evidence: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Keep only the evidence the surviving claims cite, numbered from 1."""
+    records, kept = [], []
+    for claim in claims:
+        numbers = []
+        for index in _citations(claim):
+            kept.append(evidence[index - 1])
+            numbers.append(len(kept))
+        record = {**claim, "citation": numbers[0]}
+        if len(numbers) > 1:
+            record["citations"] = numbers
+        records.append(record)
+    return records, kept
+
+
+def _adds_support(statement: str, own: str, other: str) -> bool:
+    """Whether another quote holds a figure or term of the claim that its own lacks."""
+    def figures(text: str) -> set[str]:
+        return {value.replace(",", ".") for value in _DIGITS.findall(text)}
+
+    def stems(text: str) -> set[str]:
+        return {token[:5] for token in _tokens(text) if len(token) > 3} - _GENERIC_STEMS
+
+    return bool(
+        (figures(statement) - figures(own)) & figures(other)
+        or (stems(statement) - stems(own)) & stems(other)
+    )
+
+
+def _complete_comparisons(candidates: dict) -> dict:
+    """Cite both sides of comparative statements that came with a single quote.
+
+    The other side is borrowed from the quotes the generator used for its other
+    claims, and the auditor then judges them together. With nothing to borrow the
+    claim cannot be checked and is dropped. A quote that states the comparison,
+    or carries two quantities, already shows both sides.
+    """
+    claims, evidence = candidates["claims"], list(candidates["evidence"])
+    kept, incomplete = [], []
+    for claim in claims:
+        cited = _citations(claim)
+        quote = candidates["evidence"][cited[0] - 1]["excerpt"]
+        if (
+            claim["kind"] not in {"fact", "inference"} or len(cited) > 1
+            or not _COMPARISON.search(claim["statement"])
+            or _COMPARISON.search(quote) or len(re.findall(r"\d+(?:[.,]\d+)*", quote)) > 1
+        ):
+            kept.append(claim)
+            continue
+        others = {}
+        for other in claims:
+            for i in _citations(other):
+                item = candidates["evidence"][i - 1]
+                if item["excerpt"] != quote and _adds_support(claim["statement"], quote, item["excerpt"]):
+                    others.setdefault((item["reference"], item["excerpt"]), item)
+        if not others:
+            incomplete.append(_rejection(claim["statement"], "validation", "unsupported_comparison"))
+            continue
+        added = list(others.values())[:2]
+        first = len(evidence) + 1
+        evidence.extend(added)
+        kept.append({**claim, "citations": [*cited, *range(first, len(evidence) + 1)]})
+    if not kept:
+        return {**_NO_EVIDENCE, "incomplete": incomplete}
+    claims, evidence = _renumber(kept, evidence)
+    return {**candidates, "claims": claims, "evidence": evidence, "incomplete": incomplete}
+
+
+def _audit_quotes(claim: dict, evidence: list[dict]) -> dict:
+    quotes = [evidence[index - 1]["excerpt"] for index in _citations(claim)]
+    return {"quote": quotes[0]} if len(quotes) == 1 else {"quotes": quotes}
+
+
+def _rejection(statement: object, stage: str, reason: str) -> dict:
+    return {"statement": str(statement or "")[:300], "stage": stage, "reason": reason}
+
+
+_GENERIC_STEMS = {word[:5] for word in (
+    "number", "value", "amount", "details", "numero", "cantidad", "valor", "detalles",
+)}
+
+
+def _unanswered(question: str, missing: object, statements: list[str]) -> list[str]:
+    """Gap notes from the generator, minus the ones its own claims already answer."""
+    if not isinstance(missing, list):
+        return []
+    def stems(text: str) -> set[str]:
+        # "the number of runs" is answered by stating the runs.
+        return {token[:5] for token in _tokens(text) if len(token) > 3} - _GENERIC_STEMS
+
+    asked, answered = stems(question), stems(" ".join(statements))
+    notes = []
+    for item in missing[:4]:
+        note = " ".join(str(item).split()).strip(" .;") if isinstance(item, str) else ""
+        # A real gap names something asked that no verified claim mentions.
+        if note and len(note) <= 160 and (stems(note) & asked) - answered and note not in notes:
+            notes.append(note)
+    return notes
+
+
 def _validated_answer(
     hits: list[dict], excerpts: list[list[str]], response: dict, *,
     literature: bool = False, required_kind: str | None = None, progress_review: bool = False,
@@ -1778,42 +2024,70 @@ def _validated_answer(
     verified = []
     evidence = []
     seen = set()
+    rejected = []
     requested_metrics = _named_metrics(question)
+
+    def drop(claim: dict, reason: str) -> None:
+        rejected.append(_rejection(claim.get("statement"), "validation", reason))
+
     for claim in claims:
         if not isinstance(claim, dict):
             continue
-        passage_id = claim.get("passage_id")
+        passage_id = _repaired_passage_id(claim, hits, excerpts)
         if type(passage_id) is not int or not 1 <= passage_id <= len(hits):
+            drop(claim, "unknown_passage")
             continue
         hit = hits[passage_id - 1]
         kind = claim.get("kind")
         if required_kind and kind != required_kind:
+            drop(claim, "unrequested_kind")
             continue
         field = claim.get("field")
         if literature and (kind != "fact" or field not in _LITERATURE_FIELDS):
+            drop(claim, "literature_field")
             continue
         statement, ids = claim.get("statement"), claim.get("excerpt_ids")
         code = claim.get("code")
         if kind not in ("fact", "plan", "inference", "proposal") or not isinstance(statement, str):
+            drop(claim, "malformed")
             continue
         if kind == "proposal" and not (
             _CODE_REQUEST.search(question) or _PROPOSAL_REQUEST.search(question)
         ):
+            drop(claim, "unrequested_proposal")
             continue
-        if code is not None and (
-            kind != "proposal" or not _CODE_REQUEST.search(question)
-            or not isinstance(code, str) or not code.strip() or len(code) > 3000
-        ):
+        # Code nobody asked for is discarded, never shown; the statement still
+        # has to pass every check on its own.
+        if not isinstance(code, str) or not code.strip() or kind != "proposal" \
+                or not _CODE_REQUEST.search(question):
+            code = None
+        elif len(code) > 3000:
+            drop(claim, "oversized_code")
             continue
-        if not statement.strip() or not isinstance(ids, list) or not 1 <= len(ids) <= 8:
+        if not statement.strip():
+            drop(claim, "malformed")
             continue
         parts = excerpts[passage_id - 1]
-        if any(type(n) is not int or not 1 <= n <= len(parts) for n in ids):
+        quote = _cited_quote(hit, parts, ids)
+        if not quote:
+            drop(claim, "invalid_excerpt_ids")
             continue
         selected_parts = [parts[n - 1] for n in sorted(set(ids))]
-        quote = _literal_quote(hit["excerpt"], parts, min(ids), max(ids))
-        if not quote:
-            continue
+        # Further quotes for statements that combine sources. A bad one is
+        # ignored: the audit then judges the claim on what is left.
+        also = []
+        extras = claim.get("also") if not literature else None
+        for extra in extras[:3] if isinstance(extras, list) else []:
+            if not isinstance(extra, dict):
+                continue
+            number = extra.get("passage_id")
+            if type(number) is not int or not 1 <= number <= len(hits):
+                continue
+            other_quote = _cited_quote(hits[number - 1], excerpts[number - 1], extra.get("excerpt_ids"))
+            item = {**hits[number - 1], "excerpt": other_quote}
+            if other_quote and other_quote != quote and item not in also:
+                also.append(item)
+        support = "\n".join([quote, *(item["excerpt"] for item in also)])
         # A paper title alone never demonstrates the paper's method.
         title = hit["title"].strip()
         section = hit.get("section")
@@ -1823,27 +2097,36 @@ def _validated_answer(
             and _PAPER_METHOD_QUESTION.search(question)
             and all(part.casefold() in headings for part in selected_parts)
         ):
+            drop(claim, "title_only")
             continue
         if _PAPER_DISCOVERY_QUESTION.search(question) and _PAPER_METHOD_QUESTION.search(question):
-            # A claim is backed by one passage. Reject one sentence that names
-            # several corpus papers while citing only the current source.
+            # Reject one sentence that names corpus papers it does not cite.
+            cited = {hit["reference"], *(item["reference"] for item in also)}
             if any(
-                other.get("reference") != hit["reference"]
+                other.get("reference") not in cited
                 and source_family(_source_kind(other.get("reference", ":"))) == "paper"
                 and other.get("title", "").strip().casefold() in statement.casefold()
                 for other in hits
             ):
+                drop(claim, "uncited_paper")
                 continue
         if progress_review and kind == "fact":
             if _PLANNING_LANGUAGE.search(quote):
+                drop(claim, "planned_not_done")
                 continue
             if re.search(r"\b(?:planea|propone|prev[eé]|pendiente)\b", statement, re.I):
                 kind = "plan"
         if kind in {"fact", "inference"} and requested_metrics and re.search(r"\d", statement):
-            cited_metrics = _named_metrics(quote) & _named_metrics(statement)
-            if not (requested_metrics & cited_metrics):
+            stated = _named_metrics(statement)
+            if stated:
+                if not stated <= requested_metrics & _named_metrics(support):
+                    drop(claim, "metric_mismatch")
+                    continue
+            elif not _other_numeric_aspect(question, statement, support):
+                drop(claim, "metric_mismatch")
                 continue
-        key = " ".join(statement.casefold().split()).rstrip(".")
+        # A weak first citation must not suppress a better one before screening.
+        key = (_claim_key(claim, hit, literature), kind, code, support)
         if key in seen:
             continue
         seen.add(key)
@@ -1853,9 +2136,16 @@ def _validated_answer(
             record["code"] = code.strip()
         if literature:
             record["field"] = field
+        if also:
+            first = len(evidence) + 1
+            evidence.extend(also)
+            record["citations"] = [record["citation"], *range(first, len(evidence) + 1)]
         verified.append(record)
 
-    return _render_answer(verified, evidence)
+    result = _render_answer(verified, evidence)
+    if rejected:
+        result["rejected"] = rejected
+    return result
 
 
 def _named_metrics(text: str) -> set[str]:
@@ -1871,7 +2161,8 @@ def _render_answer(verified: list[dict], evidence: list[dict]) -> dict:
     }
     answer = "\n".join(
         (
-            f"- {labels[claim['kind']]}{claim['statement']} [{claim['citation']}]"
+            f"- {labels[claim['kind']]}{claim['statement']} "
+            + "".join(f"[{index}]" for index in _citations(claim))
             + (f"\n\n```python\n{claim['code']}\n```" if claim.get("code") else "")
         )
         for claim in verified

@@ -125,9 +125,29 @@ source IDs to terms that must appear in that source's cited excerpt. This catche
 answers that mention a required term but cite a passage that does not contain it.
 Cases can also set `expected_claim_citations` to map a term in an answer claim to
 the source that must support that claim.
-The evaluation checks phrase presence, not full semantic entailment, so review
-the cited excerpts for high-stakes claims. Pilot answer cases are in
-`.research-rag/answer-cases.json`.
+These checks test phrase presence, not meaning, so review the cited excerpts
+for high-stakes claims. Pilot answer cases are in `.research-rag/answer-cases.json`.
+
+Answer reports say where each failed case was lost (`failure_origin`):
+`retrieval` (the labeled evidence never reached the model), `generation` (it did,
+and the model did not use it correctly) or `verification` (a check removed the
+claim). Each removed claim is listed under `rejected` with its stage and reason.
+`expected_missing` lists words that must appear among the gaps a partial answer
+declares.
+
+```powershell
+research-rag evaluate cases.json --answers --judge qwen2.5:7b
+research-rag evaluate cases.json --answers --generation-model qwen2.5:7b --generation-model llama3.2:latest
+```
+
+`--judge` adds a semantic grade by a local model, using `expected_answer` as the
+reference. Treat it as a second signal: a 7B judge also makes mistakes.
+`--generation-model` compares models while all of them read the same retrieved
+passages and share one citation auditor.
+
+A claim that combines sources cites each of them (`[1][2]`). A comparison that
+arrives with one source is given the other side from the same answer, or dropped.
+When the passages cover only part of a question, the answer says what is missing.
 
 `sync --review` requests a review once synchronization finishes successfully.
 `review` can also run against the existing index. It issues separate questions
@@ -153,6 +173,16 @@ and audit them. Set `[deep]` → `max_llm_calls` to lower the budget. A small
 budget can leave gaps. The table shows available evidence by aspect. Use
 `verify` to check a specific claim for contradictions. Use `--json` for the
 raw matrix, evidence and trace, or `--format bibtex` for the cited sources.
+
+Below the table, the report quotes limitations the authors state about their own
+work (found by wording, not audited) and lists pairs of quotes from different
+papers that may disagree. Check the conditions of each study before relying on a
+pair. The plan of a question is cached, so repeated runs use the same entities
+and aspects. To measure how much runs agree:
+
+```powershell
+python <checkout>/benchmarks/deep_stability.py "Compare Alpha and Beta" --runs 3
+```
 
 ### Proactive digest of new papers
 
@@ -213,8 +243,15 @@ every piece of evidence is a literal quote:
   `\cite{key}` (or `[@key]`). If the paper is not in your `.bib`, it suggests a
   BibTeX stub.
 
+Sentences that are not fully backed are examined part by part, which separates
+sources that support **only part** of a sentence from sentences that **say more
+than their source**. A proposed correction appears only if an independent audit
+accepts it against literal quotes and it adds no new figure. The whole cited
+paper is also scanned for opposing sentences and differing quantities.
+
 The Markdown report (in Spanish) groups the findings into contradictions,
-citations that do not support their sentence, missing citations, claims with no
+overstated and partially supported sentences, citations that do not support
+their sentence, missing citations, claims with no
 evidence in the library (look for new literature) and unresolved citation keys.
 Each item shows the line, section, verdict, quote and page/section of the
 source. `--json` returns the same data. Results are cached in

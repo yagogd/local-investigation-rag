@@ -1,5 +1,6 @@
 """Repeatable evaluation of retrieved references on labeled questions."""
 
+from collections import Counter
 from collections.abc import Callable
 
 from research_rag.text import normalize_quote as _normalize, quote_in
@@ -134,7 +135,90 @@ def evaluate_retrieval(
     }
 
 
-def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
+_FAILURE_LABELS = {
+    "failure_stage": ("retrieval", "context", "generation", "validation", "screening", "audit"),
+    "failure_reason": ("no_hits", "no_passages", "no_claims", "invalid_claims", "similarity",
+                       "entailment", "audit_rejected"),
+}
+
+
+def _answer_failures(row: dict) -> list[str]:
+    """Count each failing check once, without cascading errors on abstention."""
+    if row["passed"]:
+        return []
+    if not row["answerable"]:
+        return ["incorrect_non_abstention"]
+    if not row["answered"]:
+        return ["omission"]
+    failures = [field for field in (
+        "missing_references", "unexpected_references", "missing_phrases",
+        "missing_evidence_phrases", "missing_claim_citations", "missing_claim_kinds",
+        "missing_code", "missing_gap_notes",
+    ) if row[field]]
+    if not row["citation_structure_valid"]:
+        failures.append("invalid_citations")
+    return failures
+
+
+def _claim_indexes(claim: object) -> list:
+    if not isinstance(claim, dict):
+        return []
+    many = claim.get("citations")
+    return many if isinstance(many, list) and many else [claim.get("citation")]
+
+
+def answer_with_context(backend, query: str) -> dict:
+    """Ask once and keep the passages the generator saw, for failure attribution."""
+    answer = backend.ask(backend.config.workspace, query)
+    context = getattr(backend, "last_context", None)
+    return {**answer, "_context": context} if isinstance(context, list) else answer
+
+
+def _failure_origin(answer: dict, row: dict, phrases: list, references: list,
+                    evidence_phrases: dict, require_all: bool) -> str | None:
+    """Say whether an answerable case was lost in retrieval, generation or verification.
+
+    ``retrieval`` means the labeled evidence never reached the generator (this
+    includes text lost during document extraction). ``verification`` means a
+    check removed a claim carrying what was missing.
+    """
+    context = answer.get("_context")
+    if not isinstance(context, list) or "verdict" in answer:
+        return None
+
+    def seen(reference: str) -> str:
+        return "\n".join(item["excerpt"] for item in context if item["reference"] == reference)
+
+    if evidence_phrases:
+        available = all(
+            quote_in(phrase, seen(reference))
+            for reference, values in evidence_phrases.items() for phrase in values
+        )
+    else:
+        found = [bool(seen(reference)) for reference in references]
+        available = all(found) if require_all else any(found)
+    if not available:
+        return "retrieval"
+    lost = [_normalize(phrase) for phrase in row["missing_phrases"] or phrases]
+    removed = any(
+        phrase in _normalize(item.get("statement", ""))
+        for item in answer.get("rejected", []) for phrase in lost
+        if item.get("reason") not in {"unknown_passage", "invalid_excerpt_ids", "malformed"}
+    )
+    # An unusable passage or excerpt id is the generator's slip, not a check's.
+    slips = {"unknown_passage", "invalid_excerpt_ids", "malformed", "unrequested_proposal"}
+    rejected = answer.get("rejected", [])
+    checked = answer.get("failure_stage") in {"validation", "screening", "audit"} and not (
+        rejected and all(item.get("reason") in slips for item in rejected)
+    )
+    return "verification" if removed or (not row["answered"] and checked) else "generation"
+
+
+def evaluate_answers(
+    ask: Callable[[str], dict], cases: list[dict], *,
+    judge: Callable[[dict, dict], dict] | None = None,
+) -> dict:
+    """Score each query once. Coverage and conditional source match use answerable cases."""
     if not isinstance(cases, list) or not cases:
         raise ValueError("Provide a non-empty JSON list of answer cases.")
     results = []
@@ -150,6 +234,7 @@ def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
         require_all_references = case.get("require_all_references", False)
         required_claim_kinds = case.get("required_claim_kinds", [])
         requires_code = case.get("requires_code", False)
+        expected_missing = case.get("expected_missing", [])
         if (
             not isinstance(query, str) or not query.strip()
             or not isinstance(references, list) or not isinstance(forbidden, list)
@@ -159,6 +244,7 @@ def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
             or type(require_all_references) is not bool
             or type(requires_code) is not bool
             or not isinstance(required_claim_kinds, list)
+            or not isinstance(expected_missing, list)
             or not all(
                 isinstance(value, str) and value.strip()
                 for value in [
@@ -167,6 +253,7 @@ def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
                     *(phrase for values in evidence_phrases.values()
                       if isinstance(values, list) for phrase in values),
                     *claim_citations.keys(), *claim_citations.values(),
+                    *expected_missing,
                 ]
             )
             or any(
@@ -187,12 +274,10 @@ def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
         claims_value = answer.get("claims", [])
         evidence = evidence_value if isinstance(evidence_value, list) else []
         claims = claims_value if isinstance(claims_value, list) else []
-        citation_indexes = [
-            claim.get("citation") for claim in claims if isinstance(claim, dict)
-        ]
+        citation_indexes = [index for claim in claims for index in _claim_indexes(claim)]
         valid_citations = isinstance(claims_value, list) and bool(claims) and all(
             type(index) is int and 1 <= index <= len(evidence) for index in citation_indexes
-        ) and len(citation_indexes) == len(claims)
+        ) and all(isinstance(claim, dict) for claim in claims)
         used = (
             {evidence[index - 1]["reference"] for index in citation_indexes if valid_citations}
             if claims else {item["reference"] for item in evidence}
@@ -217,17 +302,20 @@ def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
             f"{phrase} -> {reference}"
             for phrase, reference in claim_citations.items()
             if not any(
-                isinstance(claim, dict)
-                and isinstance(claim.get("statement"), str)
+                isinstance(claim.get("statement"), str)
                 and _normalize(phrase) in _normalize(claim["statement"])
-                and type(claim.get("citation")) is int
-                and 1 <= claim["citation"] <= len(evidence)
-                and evidence[claim["citation"] - 1].get("reference") == reference
-                and isinstance(evidence[claim["citation"] - 1].get("excerpt"), str)
-                and quote_in(phrase, evidence[claim["citation"] - 1]["excerpt"])
-                for claim in claims
+                and any(
+                    type(index) is int and 1 <= index <= len(evidence)
+                    and evidence[index - 1].get("reference") == reference
+                    and isinstance(evidence[index - 1].get("excerpt"), str)
+                    and quote_in(phrase, evidence[index - 1]["excerpt"])
+                    for index in _claim_indexes(claim)
+                )
+                for claim in claims if isinstance(claim, dict)
             )
         ]
+        gaps = _normalize(" ".join(answer.get("missing") or []))
+        missing_gap_notes = [phrase for phrase in expected_missing if _normalize(phrase) not in gaps]
         matched = used.intersection(references)
         unexpected = sorted(used.intersection(forbidden))
         missing_references = (
@@ -248,13 +336,13 @@ def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
             answer.get("status") == "retrieved" and references_pass and not unexpected and not missing
             and not missing_evidence_phrases and not missing_claim_citations
             and not missing_claim_kinds
-            and not missing_code and valid_citations
+            and not missing_code and not missing_gap_notes and valid_citations
             if references else answer.get("status") == "no_evidence"
         )
         abstention_correct = (
             answer.get("status") == "no_evidence" if not references else None
         )
-        results.append({
+        row = {
             "query": query, "passed": passed, "status": answer.get("status"),
             "answerable": bool(references), "has_citations": bool(citation_indexes or evidence),
             "matched_references": sorted(matched), "missing_references": missing_references,
@@ -262,25 +350,63 @@ def evaluate_answers(ask: Callable[[str], dict], cases: list[dict]) -> dict:
             "missing_claim_kinds": missing_claim_kinds, "missing_phrases": missing,
             "missing_evidence_phrases": missing_evidence_phrases,
             "missing_claim_citations": missing_claim_citations,
-            "missing_code": missing_code,
+            "missing_code": missing_code, "missing_gap_notes": missing_gap_notes,
             "answer_phrase_match": not missing if references else None,
             "citation_structure_valid": valid_citations if references else None,
             "citation_source_match": references_pass and not unexpected if references else None,
             "evidence_phrase_support": not missing_evidence_phrases if references else None,
             "evidence_phrase_labeled": bool(evidence_phrases) if references else False,
             "abstention_correct": abstention_correct,
-            "answer": answer["answer"],
-        })
+            "answer": answer["answer"], "answered": answer.get("status") == "retrieved",
+        }
+        if answer.get("rejected"):
+            row["rejected"] = answer["rejected"]
+        row["failures"] = _answer_failures(row)
+        if references and not passed:
+            origin = _failure_origin(
+                answer, row, phrases, references, evidence_phrases, require_all_references,
+            )
+            if origin:
+                row["failure_origin"] = origin
+        if judge is not None and references and row["answered"]:
+            row["semantic"] = judge(case, answer)
+        if "omission" in row["failures"]:
+            for key, labels in _FAILURE_LABELS.items():
+                if answer.get(key) in labels:
+                    row[key] = answer[key]
+        results.append(row)
     answerable = [case for case in results if case["answer_phrase_match"] is not None]
+    answered = [case for case in answerable if case["answered"]]
     evidence_labeled = [case for case in answerable if case["evidence_phrase_labeled"]]
     unanswerable = [case for case in results if case["abstention_correct"] is not None]
 
     def rate(cases: list[dict], field: str) -> float | None:
         return round(sum(bool(case[field]) for case in cases) / len(cases), 4) if cases else None
 
+    semantic = {}
+    if judge is not None:
+        judged = [case["semantic"] for case in answered]
+        semantic = {
+            # Omissions count against correctness; judge failures are reported apart.
+            "semantic_correct_rate": (round(sum(j["verdict"] == "correct" for j in judged)
+                                            / len(answerable), 4) if answerable else None),
+            "semantic_counts": dict(Counter(j["verdict"] for j in judged)),
+            "semantically_unsupported_answers": sum(j["supported"] is False for j in judged),
+        }
     return {
         "passed": sum(case["passed"] for case in results), "total": len(results),
         "metrics": {
+            **semantic,
+            "failure_origin_counts": dict(Counter(
+                row["failure_origin"] for row in results if "failure_origin" in row)),
+            "answerable_cases": len(answerable),
+            "answered_cases": len(answered),
+            "omitted_cases": len(answerable) - len(answered),
+            "answer_coverage": rate(answerable, "answered"),
+            "citation_source_match_when_answered": rate(answered, "citation_source_match"),
+            "failure_counts": dict(Counter(f for row in results for f in row["failures"])),
+            **{f"{key}_counts": dict(Counter(row[key] for row in results if key in row))
+               for key in _FAILURE_LABELS},
             "answer_phrase_match_rate": rate(answerable, "answer_phrase_match"),
             "citation_structure_validity": rate(answerable, "citation_structure_valid"),
             "citation_source_match": rate(answerable, "citation_source_match"),

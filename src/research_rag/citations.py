@@ -371,10 +371,10 @@ def answer_document(
     evidence = list(result.get("evidence") or evidence or [])
     claims = []
     for claim in result.get("claims") or []:
-        index = claim.get("citation")
-        if not isinstance(index, int) or not 1 <= index <= len(evidence):
+        indexes = claim.get("citations") or [claim.get("citation")]
+        items = [evidence[i - 1] for i in indexes if isinstance(i, int) and 1 <= i <= len(evidence)]
+        if not items:
             continue
-        item = evidence[index - 1]
         claims.append({
             "text": claim.get("statement") or claim.get("text") or "",
             "citations": [{
@@ -383,7 +383,7 @@ def answer_document(
                 "page": item.get("page"),
                 "section": item.get("section"),
                 "relation": _relation(item),
-            }],
+            } for item in items],
         })
     document = {
         "answer": result.get("answer"),

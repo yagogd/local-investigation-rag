@@ -1,4 +1,6 @@
 ﻿import threading
+from contextlib import nullcontext
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -71,6 +73,71 @@ def test_safe_file_links(tmp_path):
     good = (root / 'paper.pdf').as_uri() + '#page=2'
     bad = (root / '..' / 'secret.pdf').absolute().as_uri()
     assert safe_file_links({'good': good, 'bad': bad, 'unc': 'file://evil/secret.pdf'}, config) == {'good': good, 'bad': None, 'unc': None}
+
+
+def test_link_roots_are_lazy_and_resolved_once_per_response(tmp_path, monkeypatch):
+    root = tmp_path / 'papers'
+    config = SimpleNamespace(papers_path=root)
+    urls = [(root / f'{i}.pdf').as_uri() for i in range(10)]
+    resolved = []
+    original = Path.resolve
+
+    def resolve(path, *args, **kwargs):
+        resolved.append(path)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'resolve', resolve)
+    assert safe_file_links([{'attachment_path': urls[0], 'title': 'A'}], config) == [{'title': 'A'}]
+    assert not resolved
+    assert safe_file_links({'nested': [urls]}, config) == {'nested': [urls]}
+    assert resolved.count(root) == 1
+
+
+def test_backend_skips_unneeded_passage_reads_and_keeps_diagnostics(monkeypatch):
+    from research_rag.web import server
+    backend = Backend()
+    config = SimpleNamespace(workspace='test', backend_url='http://ollama.test', reranker='off')
+    failure = {'status': 'no_evidence', 'evidence': [], 'failure_stage': 'audit',
+               'failure_reason': 'audit_rejected'}
+    research = SimpleNamespace(
+        _read_index=lambda: pytest.fail('unexpected passage read'),
+        _store_meta=lambda: {'indexed_at': 'test'},
+        sync=lambda docs: {'count': len(docs)},
+        ask=lambda *args, **kwargs: failure.copy(),
+        search_expanded=lambda *args, **kwargs: [],
+    )
+    monkeypatch.setattr(backend, 'research', lambda: nullcontext((research, config)))
+    monkeypatch.setattr(server, 'scan_sources', lambda config: [])
+    monkeypatch.setattr(server, 'link_code_to_papers', lambda research, target: target)
+    monkeypatch.setattr(server, 'paper_coverage', lambda research, ref: ref)
+    monkeypatch.setattr('httpx.get', lambda *args, **kwargs: SimpleNamespace(is_success=True))
+    assert backend.status()['index_present']
+    assert backend.call('sync') == {'count': 0}
+    assert backend.call('links', target='example.py') == 'example.py'
+    assert backend.call('coverage', reference='papers:x') == 'papers:x'
+    assert backend.call('search', text='example')['status'] == 'no_match'
+    result = backend.call('ask', text='example')
+    assert result['abstained']
+    assert (result['failure_stage'], result['failure_reason']) == ('audit', 'audit_rejected')
+
+
+def test_only_checks_pdf_once_for_cited_item(monkeypatch, tmp_path):
+    pdf = tmp_path / 'private.pdf'
+    checked = []
+
+    def is_file(path):
+        checked.append(path)
+        return True
+
+    monkeypatch.setattr(Path, 'is_file', is_file)
+    result = {'evidence': [{'reference': 'zotero:A'}]}
+    Backend._mark_local_pdfs(result, [
+        {'reference': 'zotero:A', 'attachment_path': str(pdf)},
+        {'reference': 'zotero:A', 'attachment_path': str(pdf)},
+        {'reference': 'zotero:B', 'attachment_path': str(tmp_path / 'other.pdf')},
+    ])
+    assert checked == [pdf]
+    assert result['evidence'][0] == {'reference': 'zotero:A', 'local_pdf': True}
 
 
 def test_serve_binds_loopback(monkeypatch):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 
@@ -9,6 +10,23 @@ from research_rag.backends.base import BackendError
 from research_rag.retrieval import PAPER_SOURCE_TYPES
 from research_rag.text import quote_in
 from research_rag.nli import NullNliScorer
+from research_rag.thesis import _split_sentences
+
+_RESULTS_ASPECT = re.compile(
+    r"\b(?:results?|performance|accuracy|effectiveness|efficiency|latency|metrics?|evaluat\w*|"
+    r"resultados?|rendimiento|precisi[oó]n|eficacia|eficiencia|latencia|m[eé]tricas?)\b", re.I,
+)
+_LIMITS_ASPECT = re.compile(r"\b(?:limitations?|weakness\w*|drawbacks?|limitaci[oó]n\w*|debilidad\w*)\b", re.I)
+# Only sentences where authors speak about their own shortcomings.
+_STATED_LIMITATION = re.compile(
+    r"\b(?:limitations? of (?:our|this)|(?:one|a|the main) limitation|our (?:approach|method|model|study|work)"
+    r" (?:is limited|cannot|does not|fails)|we (?:did not|do not (?:evaluate|study|consider|address))|"
+    r"we only (?:evaluate\w*|consider\w*|stud\w*)|(?:left|leave\b[^.]{0,60}?) (?:for|to|as) future work|"
+    r"limitaci[oó]n(?:es)? de (?:este|nuestro)|queda como trabajo futuro)", re.I,
+)
+_DISAGREEMENT_SCHEMA = {"type": "object", "properties": {"pairs": {"type": "array", "maxItems": 4, "items": {
+    "type": "object", "properties": {"first": {"type": "integer"}, "second": {"type": "integer"},
+    "about": {"type": "string"}}, "required": ["first", "second", "about"]}}}, "required": ["pairs"]}
 
 _PLAN = {"type": "object", "properties": {
     "entities": {"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "object", "properties": {"name": {"type": "string"}, "aliases": {"type": "array", "items": {"type": "string"}}}, "required": ["name", "aliases"]}]}},
@@ -49,6 +67,10 @@ def _aspect_queries(entity, name, question):
         queries.extend(("relevance score similarity", "late interaction maximum similarity", "dot product similarity"))
     if re.search(r"\bnegativ(?:e|es)\b", f"{name} {question}", re.I):
         queries.extend(("negative examples", "hard negatives", "in-batch", "contrastive"))
+    if _RESULTS_ASPECT.search(f"{name} {question}"):
+        queries.extend(("Table results comparison", "experiments results improvement over baselines"))
+    if _LIMITS_ASPECT.search(f"{name} {question}"):
+        queries.extend(("limitations of our approach", "future work we did not evaluate"))
     return list(dict.fromkeys(queries))
 
 def _substantive_quote(quote, hit):
@@ -56,6 +78,9 @@ def _substantive_quote(quote, hit):
     normalized = lambda value: " ".join(re.findall(r"\w+", str(value or "").casefold()))
     if normalized(quote) in {normalized(hit.get("title")), normalized(hit.get("section"))}:
         return False
+    # Table rows carry the experimental results but have no verb.
+    if len(words) >= 4 and len(re.findall(r"(?<![\w.])\d+\.\d+|(?<![\w.])\d{2,}", quote)) >= 3:
+        return True
     return len(words) >= 8 or any(re.search(r"(?:ed|ize|ise|ates|ifies)$", word, re.I) or
                word.casefold() in {"is", "are", "was", "were", "be", "been", "has", "have", "had", "do", "does", "did", "use", "uses", "train", "trains", "learn", "learns", "score", "scores", "compute", "computes", "provide", "provides", "propose", "proposes", "show", "shows"}
                for word in words)
@@ -72,6 +97,10 @@ def _entity_label(value):
 
 
 def _section_rank(hit, aspect):
+    if _RESULTS_ASPECT.search(aspect):
+        section = str(hit.get("section") or "").casefold()
+        found = re.search(r"\b(experiment\w*|evaluation|results|ablation)\b", section)
+        return 0 if found or re.search(r"\btable\s+\d", str(hit.get("excerpt", "")), re.I) else 1
     if not re.search(r"\b(?:supervis\w*|scor\w*|similarity|architecture)\b", aspect, re.I):
         return 0
     section = str(hit.get("section") or "").casefold()
@@ -204,16 +233,88 @@ class _BudgetClient:
         return getattr(self.client, name)
 
 
+def _stated_limitations(corpus, own_by_entity, per_entity=2):
+    """Literal self-reported limitations of each entity's own paper.
+
+    Found by wording, not by a model, so the list is the same on every run.
+    """
+    found = []
+    for entity, reference in own_by_entity.items():
+        rows = sorted((r for r in corpus if r.get("reference") == reference),
+                      key=lambda r: r.get("word_offset") or 0)
+        quotes = []
+        for row in rows:
+            text = row.get("text") or row.get("excerpt") or ""
+            for start, end in _split_sentences(text):
+                sentence = text[start:end].strip()
+                # Short ones only point back ("we leave this for future work").
+                if len(quotes) < per_entity and _STATED_LIMITATION.search(sentence) \
+                        and 9 <= len(sentence.split()) <= 90 and sentence not in [q for q, _ in quotes]:
+                    quotes.append((sentence, row))
+        found.extend({**{k: row.get(k) for k in ("title", "page", "section", "locator")},
+                      "entity": entity, "reference": reference, "excerpt": sentence}
+                     for sentence, row in quotes)
+    return found
+
+
+def _disagreements(research, budget, question, cells, evidence, shown):
+    """Pairs of verified quotes from different papers that may be incompatible."""
+    aspects = {n: aspect for (_, aspect), entries in cells.items() for n, _ in entries if n in shown}
+    papers = {}
+    for n, aspect in aspects.items():
+        papers.setdefault(aspect, set()).add(evidence[n - 1]["reference"])
+    # Only aspects that two or more papers speak about can disagree.
+    numbers = sorted(n for n, aspect in aspects.items() if len(papers[aspect]) > 1)
+    if not numbers or budget.calls >= budget.limit:
+        return []
+    try:
+        response = _response(budget.chat(
+            getattr(research.config, "generation_audit_model", None) or research.config.generation_model or research.config.chat_model,
+            "List pairs of quotes from different papers that report incompatible findings about the same "
+            "quantity or property under comparable conditions. Differences in method, dataset or setting "
+            "are not disagreements. Usually there are none: return an empty list.",
+            json.dumps({"question": question, "quotes": [
+                {"id": n, "paper": evidence[n - 1].get("title"), "aspect": aspects[n],
+                 "quote": evidence[n - 1]["excerpt"]} for n in numbers]}, ensure_ascii=False),
+            _DISAGREEMENT_SCHEMA))
+        pairs = response.get("pairs") if isinstance(response, dict) else None
+    except (BackendError, ValueError, TypeError, _BudgetExceeded):
+        return []
+    found, seen = [], set()
+    for pair in pairs if isinstance(pairs, list) else []:
+        if not isinstance(pair, dict):
+            continue
+        first, second = pair.get("first"), pair.get("second")
+        if type(first) is not int or type(second) is not int or first not in numbers or second not in numbers:
+            continue
+        key = frozenset((first, second))
+        if key in seen or evidence[first - 1]["reference"] == evidence[second - 1]["reference"]:
+            continue
+        seen.add(key)
+        found.append({"citations": [shown[first], shown[second]], "about": str(pair.get("about", ""))[:200]})
+    return found
+
+
 def deep_research(research, question: str) -> dict:
     """Return a paper-by-aspect matrix with exclusively audited literal quotations."""
     worker = copy.copy(research)
     budget = _BudgetClient(research.client, min(12, max(1, research.config.deep_max_llm_calls)))
     worker.client = budget
     entities, aspects, entity_aliases = [], [], {}
+    skipped_entities, warnings = [], []
     trace = {"entities": {}, "extractions": [], "audit": {"decisions": []}}
     try:
-        plan = budget.chat(research.config.generation_model or research.config.chat_model,
-            "Identify entities explicitly compared (or an empty list), and 2 to 5 aspects with a short name and an answerable question. Return JSON.", question, _PLAN)
+        model = research.config.generation_model or research.config.chat_model
+        prompt = ("Identify all entities explicitly compared (or an empty list), and 2 to 5 aspects "
+                  "with a short name and an answerable question. Return JSON.")
+        # The same question gets the same entities and aspects on every run, so
+        # repeated comparisons differ only in what the evidence supports.
+        key = "deep-plan:" + hashlib.sha256(f"{model}\n{prompt}\n{question}".encode()).hexdigest()
+        lookup = getattr(research, "_cached_rewrites", None)
+        stored = lookup(key) if lookup else None
+        plan = _response(stored[0] if stored else budget.chat(model, prompt, question, _PLAN))
+        if lookup and not stored and isinstance(plan, dict) and len(plan.get("aspects") or []) > 1:
+            research._cache_rewrites(key, [json.dumps(plan, ensure_ascii=False)])
         if isinstance(plan, dict):
             raw_entities = plan.get("entities", [])
             if isinstance(raw_entities, list):
@@ -222,7 +323,10 @@ def deep_research(research, question: str) -> dict:
                     if not isinstance(name, str) or not name.strip() or not _mentions(question, name.strip()):
                         continue
                     name = name.strip()
-                    if name not in entities and len(entities) < 6:
+                    if name not in entities and name not in skipped_entities:
+                        if len(entities) >= 6:
+                            skipped_entities.append(name)
+                            continue
                         entities.append(name)
                         aliases = item.get("aliases", []) if isinstance(item, dict) else []
                         entity_aliases[name] = [a for a in aliases if isinstance(a, str) and a.strip()] if isinstance(aliases, list) else []
@@ -233,8 +337,12 @@ def deep_research(research, question: str) -> dict:
             if not aspects and isinstance(plan.get("questions"), list):
                 aspects = [(q.strip(), q.strip()) for q in plan["questions"] if isinstance(q, str) and q.strip()][:5]
     except (BackendError, ValueError, TypeError, _BudgetExceeded):
-        pass
+        warnings.append("Planning failed. Comparison coverage may be incomplete.")
+    if skipped_entities:
+        warnings.append("Six-entity limit reached. Skipped " + ", ".join(skipped_entities))
     if len(aspects) < 2:
+        if not warnings:
+            warnings.append("Incomplete comparison plan. Using the original question.")
         aspects = [(question, question)]
     aspects = list(dict.fromkeys(aspects))
     questions = [q for _, q in aspects]
@@ -289,7 +397,7 @@ def deep_research(research, question: str) -> dict:
             selected.append(stored)
         return selected
 
-    grouped = {}
+    grouped, empty_searches = {}, set()
     for entity in entities or [None]:
         merged = []
         for name, aspect in aspects:
@@ -309,6 +417,8 @@ def deep_research(research, question: str) -> dict:
                 hits = retrieve(aspect, queries[0])
                 aspect_trace["queries"].append({"query": queries[0], "scope": "unscoped", "reference": None,
                     "passages": [{"id": h.get("id", h.get("passage_id")), "reference": h.get("reference"), "word_offset": h.get("word_offset"), "section": h.get("section")} for h in hits]})
+            if not hits:
+                empty_searches.add((entity, aspect))
             for hit in hits:
                 if hit not in merged:
                     merged.append(hit)
@@ -332,7 +442,7 @@ def deep_research(research, question: str) -> dict:
     for entity, hits in units:
         if not any(entity == e for group in extraction_groups for e, _ in group):
             trace["extractions"].append({"entities": [entity], "fate": "budget"})
-    for group in extraction_groups:
+    for position, group in enumerate(extraction_groups, 1):
         passage_map, payload = {}, []
         # Bound context fairly across entities in a combined call.
         cap = max(1, 20 // len(group))
@@ -352,14 +462,21 @@ def deep_research(research, question: str) -> dict:
         try:
             for entity, _ in group:
                 per_entity_calls[entity] += 1
-            response = budget.chat(research.config.generation_model or research.config.chat_model,
+            request = (research.config.generation_model or research.config.chat_model,
                 "Extract literal quotes answering each aspect for each entity. Use any listed aspect for the entity. Return passage IDs and exact substrings; optionally give an aspect_statement as a concise factual predicate about the entity; omit unsupported aspects.",
                 json.dumps({"question": question, "aspects": [{"name": n, "question": q} for n, q in aspects], "passages": payload}, ensure_ascii=False), extraction_schema)
+            try:
+                response = budget.chat(*request)
+            except (BackendError, ValueError):
+                # Keep one call for every later entity and one for the audit.
+                if budget.limit - budget.calls < len(extraction_groups) - position + 2:
+                    raise
+                response = budget.chat(*request)
             entry["raw_output"] = (response if isinstance(response, str) else json.dumps(response, ensure_ascii=False, default=str))[:12000]
             response = _response(response)
-            candidates = response.get("quotes", []) if isinstance(response, dict) else []
+            candidates = response.get("quotes") if isinstance(response, dict) else None
             if not isinstance(candidates, list):
-                candidates = []
+                raise ValueError("Invalid extraction response")
             entry["parsed_candidates"] = candidates
             if not candidates:
                 entry["fate"] = "no parsed candidates"
@@ -417,8 +534,10 @@ def deep_research(research, question: str) -> dict:
                 {"type": "object", "properties": {"accepted": {"type": "array", "items": {"type": "integer"}}}, "required": ["accepted"]})
             trace["audit"]["raw_output"] = (audit if isinstance(audit, str) else json.dumps(audit, ensure_ascii=False, default=str))[:12000]
             audit = _response(audit)
-            accepted = audit.get("accepted", []) if isinstance(audit, dict) else []
-            accepted_ids = {n for n in accepted if type(n) is int} if isinstance(accepted, list) else set()
+            accepted = audit.get("accepted") if isinstance(audit, dict) else None
+            if not isinstance(accepted, list):
+                raise ValueError("Invalid audit response")
+            accepted_ids = {n for n in accepted if type(n) is int}
             for i, candidate in enumerate(pending, 1):
                 accepted_candidate = i in accepted_ids or i in nli_accepted
                 candidate["decision"]["fate"] = "accepted" if accepted_candidate else "audit rejected"
@@ -460,7 +579,11 @@ def deep_research(research, question: str) -> dict:
     def safe(value):
         return " ".join(str(value).split()).replace("|", r"\|")
 
-    rows = []
+    # Attribute audit failures only to the candidates actually sent for review.
+    extraction_fates = {entity: entry.get("fate") for entry in trace["extractions"]
+                        for entity in entry["entities"]}
+    audit_fates = {(c["entity"], c["aspect"]): c["decision"]["fate"] for c in pending}
+    rows, entity_gaps, shown = [], [], {}
     for ref, title in ([(entity, entity) for entity in entities] if entities else refs.items()):
         row_cells = []
         for name, aspect in aspects:
@@ -470,9 +593,23 @@ def deep_research(research, question: str) -> dict:
                 item = evidence[number - 1]
                 visible_evidence.append(item)
                 numbers.append(len(visible_evidence))
+                shown[number] = len(visible_evidence)
                 label = f" (as described in {item.get('title') or refs.get(item.get('reference'), item.get('reference'))})" if third_party else ""
                 parts.append(f'"{item["excerpt"]}" [{numbers[-1]}]{label}')
-            row_cells.append({"aspect": aspect, "citations": numbers, "text": " ".join(parts) if parts else ("not found in " + str(trace["entities"][ref]["own_paper"]["title"]) if ref in own_by_entity else "not reported")})
+            text = " ".join(parts)
+            if not numbers:
+                reason = audit_fates.get((ref, aspect)) or extraction_fates.get(ref)
+                if reason in ("budget", "extraction error", "audit error"):
+                    text = "not evaluated (" + reason + ")"
+                else:
+                    text = ("not found in " + str(trace["entities"][ref]["own_paper"]["title"])
+                            if ref in own_by_entity else "not reported")
+                if entities:
+                    if (ref, aspect) in empty_searches and reason in (None, "no parsed candidates", "no eligible passages"):
+                        reason = "no retrieved passages"
+                    entity_gaps.append({"entity": ref, "aspect": aspect,
+                                        "reason": reason or "no verified evidence"})
+            row_cells.append({"aspect": aspect, "citations": numbers, "text": text})
         if any(cell["citations"] for cell in row_cells) or ref in own_by_entity:
             rows.append({"reference": ref, "title": title, "cells": row_cells})
         if len(rows) >= 6:
@@ -482,10 +619,30 @@ def deep_research(research, question: str) -> dict:
     for row in rows:
         table.append("| " + safe(row["title"]) + " | " + " | ".join(safe(c["text"]) for c in row["cells"]) + " |")
     missing = [q for q in questions if not any(cell["aspect"] == q and cell["citations"] for row in rows for cell in row["cells"])]
+    if entity_gaps:
+        table.append("")
+        for entity in entities:
+            gaps = [f'{safe(g["aspect"])} ({g["reason"]})' for g in entity_gaps if g["entity"] == entity]
+            if gaps:
+                table.append(f"- {safe(entity)} gaps: " + "; ".join(gaps))
+    table.extend(safe(warning) for warning in warnings)
+    limitations = _stated_limitations(corpus, own_by_entity) if visible_evidence else []
+    if limitations:
+        table += ["", "Limitaciones declaradas por los autores:"]
+        for item in limitations:
+            visible_evidence.append({k: v for k, v in item.items() if k != "entity"})
+            item["citation"] = len(visible_evidence)
+            table.append(f'- {safe(item["entity"])}: "{safe(item["excerpt"])}" [{item["citation"]}]')
+    disagreements = _disagreements(research, budget, question, cells, evidence, shown)
+    if disagreements:
+        table += ["", "Posibles desacuerdos (comprueba las condiciones de cada estudio):"]
+        table.extend("- " + " frente a ".join(f"[{n}]" for n in d["citations"])
+                     for d in disagreements)
     table += ["", "Gaps: " + ("; ".join(map(safe, missing)) if missing else "None identified in this matrix."),
               f"LLM calls: {budget.calls} / {budget.limit}",
               "Entity extraction calls: " + "; ".join(f"{safe(k)}: {v}" for k, v in per_entity_calls.items())]
-    return {"status": "retrieved" if visible_evidence else "no_evidence", "answer": "\n".join(table) if rows else None,
+    return {"status": "retrieved" if visible_evidence else "no_evidence", "answer": "\n".join(table) if rows or entities else None,
+            "entity_gaps": entity_gaps, "limitations": limitations, "disagreements": disagreements, "skipped_entities": skipped_entities, "warnings": warnings,
             "questions": questions, "entities": entities, "rows": rows, "evidence": visible_evidence, "claims": [],
             "passages": list(hits_by_key.values()), "gaps": missing,
             "llm_calls": budget.calls, "max_llm_calls": budget.limit, "entity_llm_calls": per_entity_calls, "trace": trace}

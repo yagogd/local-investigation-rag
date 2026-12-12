@@ -19,6 +19,8 @@ class Client:
                                 "passage_id": passage["id"], "quote": passage["text"]}
                                for passage in prompt["passages"] for aspect in prompt["aspects"]
                                if aspect["question"] in passage["aspects"] and passage["text"] and not passage["text"].startswith("unsupported")]}
+        if "quotes" in prompt:  # disagreement check across papers
+            return {"pairs": []}
         return {"accepted": [c["id"] for c in prompt["candidates"]]}
 
 
@@ -132,7 +134,7 @@ def test_three_entities_fair_budget_and_ascii_format():
     ]
     research = Research(plan, {q: hits for q in ['training', 'negative examples', 'scoring']})
     result = deep_research(research, 'Compare DPR, ColBERT and Contriever')
-    assert result['llm_calls'] == 5
+    assert result['llm_calls'] == 6  # plan, 3 extractions, audit, disagreements
     assert result['entity_llm_calls'] == {'DPR': 1, 'ColBERT': 1, 'Contriever': 1}
     assert len(result['rows']) == 3
     assert all(all(cell['citations'] for cell in row['cells']) for row in result['rows'])

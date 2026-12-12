@@ -1,0 +1,14 @@
+[sources.notes]
+path = "../../benchmarks/answer-multi/notes"
+
+[backend]
+type = "ollama"
+url = "http://127.0.0.1:11434"
+workspace = "answer-multi"
+embedding_model = "bge-m3:latest"
+chat_model = "qwen2.5:7b"
+embedding_on_cpu = true
+answer_language = ""
+
+[retrieval]
+reranker = "none"

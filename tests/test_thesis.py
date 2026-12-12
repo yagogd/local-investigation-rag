@@ -258,6 +258,9 @@ class FakeClient:
         if "accepted" in properties:
             self.calls["audit"] += 1
             return {"accepted": [item["id"] for item in payload["candidates"]]}
+        if "parts" in properties:
+            self.calls["diagnose"] = self.calls.get("diagnose", 0) + 1
+            return {"parts": [], "correction": ""}
         raise AssertionError(f"unexpected schema {schema}")
 
 
@@ -626,7 +629,8 @@ def test_sentence_contradiction_paths_and_cited_precedence():
         assert result["category"] == "contradicted"
         assert result["evidence"][0]["quote"] == quote
         assert result["evidence"][0]["locator"] == "page 3"
-        assert len(research.client.calls) == calls
+        # The contradiction audit, apart from the later part-by-part diagnosis.
+        assert len([call for call in research.client.calls if "candidates" in call]) == calls
         uncited = checker.check_claim(_sentence(claim), claim, {}, {}, "latex")
         assert uncited["category"] == "contradicted"
 

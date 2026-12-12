@@ -28,6 +28,14 @@ const dict = {
     exportc: 'Export CSL-JSON',
     exportr: 'Export RIS',
     coverage: 'Show coverage',
+    retrieval: 'No matching passages were found. Try a more specific search.',
+    context: 'No passage fit the available context. Try a shorter question.',
+    generation: 'The model returned no claims. Review the matching passages.',
+    validation: 'The proposed claims had no valid citations.',
+    screening: 'The evidence did not pass the relevance or entailment check.',
+    audit: 'The citation audit rejected all proposed claims.',
+    inspect: 'Search for passages',
+    gaps: 'Comparison gaps',
   },
   es: {
     ask: 'Preguntar',
@@ -58,6 +66,14 @@ const dict = {
     exportc: 'Exportar CSL-JSON',
     exportr: 'Exportar RIS',
     coverage: 'Ver cobertura',
+    retrieval: 'No se encontraron pasajes. Prueba una búsqueda más concreta.',
+    context: 'Ningún pasaje cabía en el contexto disponible. Prueba una pregunta más corta.',
+    generation: 'El modelo no formuló ninguna afirmación. Revisa los pasajes encontrados.',
+    validation: 'Las afirmaciones propuestas no tenían citas válidas.',
+    screening: 'La evidencia no superó la comprobación de relevancia o de respaldo.',
+    audit: 'La auditoría de citas rechazó todas las afirmaciones propuestas.',
+    inspect: 'Buscar pasajes',
+    gaps: 'Aspectos sin verificar',
   },
 };
 const $ = (s) => document.querySelector(s);
@@ -153,7 +169,7 @@ function showResult() {
   let r = last;
   if (r.verdict)
     root.append(el('h3', r.verdict === 'INSUFFICIENT_EVIDENCE' ? 'NOT FOUND' : r.verdict));
-  if (r.answer && !r.rows?.length) root.append(el('p', r.answer));
+  if (r.answer && !r.rows?.length && !r.entity_gaps?.length) root.append(el('p', r.answer));
   if (r.rows?.length) {
     let table = el('table'),
       head = el('tr');
@@ -165,8 +181,15 @@ function showResult() {
       let tr = el('tr');
       tr.append(el('th', row.title));
       for (let cell of row.cells || []) {
-        let td = el('td', cell.text.replace(/\s*\[\d+\]/g, ''));
+        let td = el('td');
+        let rest = cell.text;
         for (let n of cell.citations || []) {
+          // Leave bracketed numbers in the original quotation intact.
+          const marker = '" [' + n + ']';
+          const at = rest.indexOf(marker);
+          if (at < 0) continue;
+          td.append(document.createTextNode(rest.slice(0, at + 1)));
+          rest = rest.slice(at + marker.length);
           let a = el('a', ' [' + n + ']');
           a.href = '#evidence-' + n;
           a.onclick = () => {
@@ -175,11 +198,23 @@ function showResult() {
           };
           td.append(a);
         }
+        td.append(document.createTextNode(rest));
         tr.append(td);
       }
       table.append(tr);
     }
     root.append(table);
+  }
+  for (const warning of r.warnings || []) root.append(el('p', warning, 'notice'));
+  if (r.entity_gaps?.length) {
+    const details = el('details');
+    details.open = !r.rows?.length;
+    details.append(el('summary', t('gaps') + ' (' + r.entity_gaps.length + ')'));
+    const list = el('ul');
+    for (const gap of r.entity_gaps)
+      list.append(el('li', gap.entity + ' · ' + gap.aspect + ' (' + gap.reason + ')'));
+    details.append(list);
+    root.append(details);
   }
   let records = r.references || [],
     evidence = r.evidence || [];
@@ -198,7 +233,20 @@ function showResult() {
     const visible = new Set(evidence.map((item) => item.reference));
     records = records.filter((record) => visible.has(record.reference));
   }
-  if (!evidence.length && !r.answer) root.append(el('p', t('none')));
+  if (!evidence.length && !r.answer) {
+    root.append(el('p', t(r.failure_stage || 'none')));
+    if (tab === 'ask' && r.failure_stage) {
+      const inspect = el('button', t('inspect'));
+      inspect.type = 'button';
+      inspect.onclick = () => {
+        setTab('search');
+        $('#family').value = '';
+        $('#year').value = '';
+        $('#form').requestSubmit();
+      };
+      root.append(inspect);
+    }
+  }
   evidence.forEach((x, i) => {
     let d = citation(x, i + 1, records);
     d.id = 'evidence-' + (i + 1);
